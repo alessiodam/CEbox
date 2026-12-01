@@ -1,0 +1,76 @@
+name: Scheduled checks
+
+on:
+  schedule:
+    - cron: "5 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: Security advisories
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' .github/ci-versions.env >> "$GITHUB_ENV"
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
+
+      - name: Check the lock files against the RustSec database
+        run: |
+          cargo deny --locked check advisories
+          cargo deny --manifest-path fuzz/Cargo.toml --locked check advisories
+
+  latest-rust:
+    name: Rust ${{ matrix.channel }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, beta]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          gui: "true"
+          cache-key: latest-${{ matrix.channel }}
+
+      - name: Switch to the newest ${{ matrix.channel }} release
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          rustup toolchain install "$CHANNEL" --profile minimal --component clippy --no-self-update
+          rustup default "$CHANNEL"
+
+      - name: Clippy and tests
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+
+  macos:
+    name: Test (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: macos
+
+      - name: Unit tests
+        run: cargo test -p cebox-core -p cebox -p lockstep --locked --no-fail-fast

@@ -1,0 +1,295 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  CE_ROM_URL: https://portfolio-s3.alessiodam.dev/ti84pce/ce.rom.gpg
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          components: clippy,rustfmt
+          gui: "true"
+          cache-key: lint
+          cache-workspaces: |
+            . -> target
+            fuzz -> target
+
+      - name: Check formatting
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path fuzz/Cargo.toml --check
+
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Check project rules
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          status=0
+          if git ls-files -z | xargs -0 grep -InP '\x{2013}|\x{2014}'; then
+            echo "::error::en and em dashes are not allowed"
+            status=1
+          fi
+          if git ls-files -z '*.rs' | xargs -0 grep -nE '^\s*(//|/\*)'; then
+            echo "::error::Rust code carries no comments"
+            status=1
+          fi
+          if git ls-files | grep -iE '\.(rom|cebox)$'; then
+            echo "::error::ROMs and state files must not be committed"
+            status=1
+          fi
+          exit "$status"
+
+      - name: Lint workflows
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION"
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          grep " $archive\$" "actionlint_${ACTIONLINT_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "$archive" actionlint
+          ./actionlint -color
+          rm -f actionlint "$archive" "actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            packages: --workspace
+            gui: "true"
+          - os: ubuntu-24.04-arm
+            packages: --workspace
+            gui: "true"
+          - os: windows-latest
+            packages: -p cebox-core -p cebox -p lockstep
+            gui: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          gui: ${{ matrix.gui }}
+          cache-key: test
+
+      - name: Build
+        shell: bash
+        run: cargo build ${{ matrix.packages }} --all-targets --locked
+
+      - name: Run unit tests
+        shell: bash
+        run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
+
+      - name: Smoke test the command line
+        shell: bash
+        run: |
+          cargo run --locked -q -p cebox -- --version
+          status=0
+          cargo run --locked -q -p cebox -- test examples/tests --rom missing.rom || status=$?
+          test "$status" -eq 2
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          components: llvm-tools-preview
+          cache-key: coverage
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-llvm-cov@${{ env.CARGO_LLVM_COV_VERSION }}
+
+      - name: Measure coverage of core and cli
+        run: |
+          cargo llvm-cov --no-report -p cebox-core -p cebox --locked
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --summary-only > coverage.txt
+          {
+            echo "## Coverage of core and cli"
+            echo
+            echo '```'
+            tail -n 1 coverage.txt
+            echo '```'
+            echo
+            echo "<details><summary>Per file</summary>"
+            echo
+            echo '```'
+            cat coverage.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            lcov.info
+            coverage.txt
+          if-no-files-found: error
+
+  dependencies:
+    name: Dependencies and licenses
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' .github/ci-versions.env >> "$GITHUB_ENV"
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
+
+      - name: Check advisories, licenses, bans and sources
+        run: |
+          cargo deny --locked check
+          cargo deny --manifest-path fuzz/Cargo.toml --locked check advisories bans sources
+
+  fuzz-build:
+    name: Fuzz targets build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          toolchain: nightly
+          cache-key: fuzz
+          cache-workspaces: fuzz -> target
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-fuzz@${{ env.CARGO_FUZZ_VERSION }}
+
+      - name: Build every target with AddressSanitizer
+        run: cargo fuzz build -O --target x86_64-unknown-linux-gnu
+
+      - name: Replay the seeds
+        run: |
+          for target in $(cargo fuzz list); do
+            mkdir -p "fuzz/corpus/$target"
+            seeds=()
+            if [ -d "fuzz/seeds/$target" ]; then seeds=("fuzz/seeds/$target"); fi
+            cargo fuzz run -O --target x86_64-unknown-linux-gnu "$target" "fuzz/corpus/$target" "${seeds[@]}" -- -runs=2000 -timeout=20
+          done
+
+  rom-tests:
+    name: Lua tests on a real ROM
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Check for the ROM key
+        id: rom
+        env:
+          CE_ROM_KEY: ${{ secrets.CE_ROM_KEY }}
+        run: |
+          if [ -n "$CE_ROM_KEY" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No CE_ROM_KEY, skipping the ROM tests"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.rom.outputs.present == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        if: steps.rom.outputs.present == 'true'
+        with:
+          cache-key: rom
+
+      - name: Build cebox
+        if: steps.rom.outputs.present == 'true'
+        run: cargo build --release --locked -p cebox
+
+      - name: Download and decrypt the ROM
+        if: steps.rom.outputs.present == 'true'
+        env:
+          CE_ROM_KEY: ${{ secrets.CE_ROM_KEY }}
+        run: |
+          umask 077
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ce.rom.gpg" "$CE_ROM_URL"
+          printf '%s' "$CE_ROM_KEY" | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 \
+            --output "$RUNNER_TEMP/ce.rom" --decrypt "$RUNNER_TEMP/ce.rom.gpg"
+          rm -f "$RUNNER_TEMP/ce.rom.gpg"
+
+      - name: Run the example tests
+        if: steps.rom.outputs.present == 'true'
+        env:
+          CEBOX_ROM: ${{ runner.temp }}/ce.rom
+        run: target/release/cebox test examples/tests --junit junit.xml --json report.json --artifacts cebox-artifacts
+
+      - name: Remove the ROM
+        if: always() && steps.rom.outputs.present == 'true'
+        run: shred -u "$RUNNER_TEMP/ce.rom" 2> /dev/null || rm -f "$RUNNER_TEMP/ce.rom"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.rom.outputs.present == 'true'
+        with:
+          name: cebox-artifacts
+          path: |
+            cebox-artifacts
+            junit.xml
+            report.json
+          if-no-files-found: ignore
+
+  ci-ok:
+    name: CI result
+    if: always()
+    needs: [lint, test, coverage, dependencies, fuzz-build, rom-tests]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) exit 1 ;; esac
+          done

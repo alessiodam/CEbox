@@ -1,0 +1,18 @@
+[package]
+name = "cebox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cebox-core = { path = "../core" }
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+nusb = { version = "=0.2.9", default-features = false }
+mlua = { version = "=0.12.3", default-features = false, features = ["lua54", "vendored"] }
+x25519-dalek = { version = "=3.0.0", default-features = false }
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdh", "ecdsa"] }
+p384 = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
+rsa = { version = "=0.10.0", default-features = false, features = ["pkcs1v15"] }
+sha2 = { version = "=0.11.3", default-features = false, features = ["oid"] }
+getrandom = { version = "=0.4.3", default-features = false }

@@ -1,0 +1,155 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: ci
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            gui: "true"
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+            gui: "true"
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            gui: "false"
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            gui: "false"
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            gui: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.TAG }}
+
+      - uses: ./.github/actions/setup
+        with:
+          targets: ${{ matrix.target }}
+          gui: ${{ matrix.gui }}
+          cache-key: release-${{ matrix.target }}
+
+      - name: Build
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          GUI: ${{ matrix.gui }}
+        run: |
+          packages=(-p cebox)
+          if [ "$GUI" = true ]; then packages+=(-p cebox-gui); fi
+          cargo build --release --locked --target "$TARGET" "${packages[@]}"
+
+      - name: Package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          GUI: ${{ matrix.gui }}
+        run: |
+          name="cebox-$TARGET"
+          mkdir -p "dist/$name"
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          cp "target/$TARGET/release/cebox$suffix" "dist/$name/"
+          if [ "$GUI" = true ]; then cp "target/$TARGET/release/cebox-gui" "dist/$name/"; fi
+          cp README.md LICENSE "dist/$name/"
+          cp -r docs "dist/$name/docs"
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          rm -rf "$name"
+
+      - name: Check the binary runs
+        if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          "target/$TARGET/release/cebox$suffix" --version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum cebox-* > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "## Release $TAG"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/cebox-*
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          if gh release view "$TAG" --repo "$REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --repo "$REPOSITORY" --title "CEbox $TAG" --generate-notes --verify-tag "${prerelease[@]}"
+          fi

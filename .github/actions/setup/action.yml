@@ -1,0 +1,60 @@
+name: Set up CEbox build
+description: Load the pinned tool versions, install the Rust toolchain, the Linux packages the desktop app needs, and the cargo cache.
+
+inputs:
+  toolchain:
+    description: "`stable` for the pinned stable release, `nightly` for the pinned nightly"
+    default: stable
+  components:
+    description: Extra rustup components, separated by commas
+    default: ""
+  targets:
+    description: Extra rustup targets, separated by commas
+    default: ""
+  gui:
+    description: Install the system packages GPUI links against (Linux only)
+    default: "false"
+  cache-key:
+    description: Extra key for the cargo cache
+    default: ""
+  cache-workspaces:
+    description: Workspaces for Swatinem/rust-cache
+    default: ". -> target"
+
+runs:
+  using: composite
+  steps:
+    - name: Load pinned versions
+      shell: bash
+      run: grep -E '^[A-Z_]+=' "$GITHUB_WORKSPACE/.github/ci-versions.env" >> "$GITHUB_ENV"
+
+    - name: Install Linux packages
+      if: inputs.gui == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends \
+          pkg-config cmake libfontconfig-dev libfreetype-dev libwayland-dev \
+          libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev
+
+    - name: Install Rust
+      shell: bash
+      env:
+        WANTED: ${{ inputs.toolchain }}
+        COMPONENTS: ${{ inputs.components }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        if [ "$WANTED" = nightly ]; then toolchain="$RUST_NIGHTLY"; else toolchain="$RUST_VERSION"; fi
+        arguments=(--profile minimal --no-self-update)
+        if [ -n "$COMPONENTS" ]; then arguments+=(--component "$COMPONENTS"); fi
+        if [ -n "$TARGETS" ]; then arguments+=(--target "$TARGETS"); fi
+        rustup toolchain install "$toolchain" "${arguments[@]}"
+        rustup default "$toolchain"
+        rustc --version --verbose
+
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        key: ${{ inputs.cache-key }}
+        workspaces: ${{ inputs.cache-workspaces }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}

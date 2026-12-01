@@ -1,0 +1,8 @@
+ClrHome
+For(I,1,10)
+Disp "HELLO",I^2
+End
+Input "X=",X
+If X>5:Then
+Output(1,1,sin(X
+End

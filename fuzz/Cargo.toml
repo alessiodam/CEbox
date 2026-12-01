@@ -1,0 +1,104 @@
+[package]
+name = "cebox-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+cebox = { path = "../cli" }
+cebox-core = { path = "../core" }
+libfuzzer-sys = { version = "=0.4.13", default-features = false, features = ["link_libfuzzer"] }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "state"
+path = "fuzz_targets/state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rom"
+path = "fuzz_targets/rom.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tifile"
+path = "fuzz_targets/tifile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flashfile"
+path = "fuzz_targets/flashfile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "basic"
+path = "fuzz_targets/basic.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "expression"
+path = "fuzz_targets/expression.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "disassembler"
+path = "fuzz_targets/disassembler.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "png"
+path = "fuzz_targets/png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "network"
+path = "fuzz_targets/network.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "usb_peripheral"
+path = "fuzz_targets/usb_peripheral.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "usb_bridge"
+path = "fuzz_targets/usb_bridge.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fat_folder"
+path = "fuzz_targets/fat_folder.rs"
+test = false
+doc = false
+bench = false
