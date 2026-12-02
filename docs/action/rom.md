@@ -49,7 +49,7 @@ The passphrase goes to `gpg` on standard input, never on a command line. Every G
     rom-passphrase: ${{ secrets.CE_ROM_KEY }}
 ```
 
-- The URL must be `http` or `https`. Use `https`.
+- The URL must use `https`. Plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`, for a server on the runner.
 - The URL is masked in the logs. If it carries a token, also keep it in a secret.
 - The request sends no authorization header, so the URL must work on its own.
 - The download may be at most 8 MiB (twice the largest ROM), to leave room for encryption overhead. Larger downloads fail before or after reading, depending on whether the server sends a length.
@@ -163,8 +163,5 @@ A ROM given with `rom-path` is never wiped.
 ```
 
 With `keep-rom: true` the action skips the wipe and exports `CEBOX_ROM` with the ROM's path for every later step. `cebox test` and `cebox script` find it on their own. The temporary ROM then stays on the runner until the job ends and is not overwritten by the action.
-
-!!! warning
-    The cleanup step compares `keep-rom` with the exact text `true`. Write `keep-rom: true`, not `yes` or `1`. Other spellings export `CEBOX_ROM` but the ROM is still wiped.
 
 With `rom-path`, `keep-rom: true` exports `CEBOX_ROM` pointing at your file.

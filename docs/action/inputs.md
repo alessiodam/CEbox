@@ -6,7 +6,7 @@ Every input of `alessiodam/CEbox-action`, grouped by what it controls. All input
 
 - Leading and trailing white space is trimmed. An empty value means the default.
 - **Lists** (`paths`, `args`, `aliases`, `wait-for`) are split on any run of spaces, tabs, new lines and commas. There is no quoting, so a single item cannot contain a space or a comma.
-- **Flags** read by the action's scripts (`run-tests`, `keep-rom`, `session-open-rom`, `summary`, `annotations`) accept `true`, `yes`, `1`, `on` and `false`, `no`, `0`, `off`, in any case. Anything else fails the step. `cache`, `keep-rom`, `fail-on-failure` and `session-fail-on-error` are also, or only, compared in the workflow itself, which treats only the exact text `true` as on. Write `true` and `false` to be safe.
+- **Flags** (`cache`, `keep-rom`, `run-tests`, `fail-on-failure`, `session-open-rom`, `session-fail-on-error`, `summary`, `annotations`) accept `true`, `yes`, `1`, `on` and `false`, `no`, `0`, `off`, in any case. They are checked in the first step, so anything else fails the action before it installs anything.
 - Relative paths are resolved against `working-directory`, which is itself relative to the workspace. `cebox-path` is the exception: it is relative to the workspace.
 
 ## Install
@@ -19,7 +19,7 @@ Every input of `alessiodam/CEbox-action`, grouped by what it controls. All input
 | `install` | `auto` | `auto` downloads a release build and builds from source when there is none. `release` only downloads and fails without a release build. `source` always builds |
 | `source-ref` | `main` | Branch or commit built when `version` is `latest` and there is no release build (or `install` is `source`). Same character rules as `version` |
 | `cebox-path` | | Use this `cebox` binary instead of installing one. Relative to the workspace. Disables the cache. The action still runs `--version` on it and adds its folder to `PATH` |
-| `cache` | `true` | Cache the installed binary between runs with `actions/cache`. Compared as the exact text `true` |
+| `cache` | `true` | Cache the installed binary between runs with `actions/cache`. |
 
 When `version` names something with no release build for the runner, `install: auto` builds that name as a git ref. The ref is resolved to a full commit SHA through the GitHub API first. When the API answers that it does not exist, the step fails with `<repository> is not visible with the given token, check the repository input`.
 
@@ -31,13 +31,13 @@ See [Supplying the ROM](rom.md) for the full details. Give at most one of `rom-u
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `rom-url` | | URL to download the ROM from, `http` or `https`. Masked in logs. At most 8 MiB |
+| `rom-url` | | URL to download the ROM from. Must be `https`, or `http` to `localhost`, `127.0.0.1` or `[::1]`. Masked in logs. At most 8 MiB |
 | `rom-encrypted` | | Path to a `gpg --symmetric` file, optionally gzip compressed before encryption, put on the runner by an earlier step. Needs `rom-passphrase` |
 | `rom-passphrase` | | Passphrase that decrypts the ROM from `rom-encrypted`, `rom-url` or `rom-base64`. With `rom-url` and `rom-base64` it also turns decryption on |
 | `rom-base64` | | The ROM as base64, optionally gzip compressed and optionally encrypted. White space is ignored, the URL-safe alphabet is accepted |
 | `rom-path` | | Path to a plain ROM already on the runner. Used in place and never deleted |
 | `rom-sha256` | | Expected SHA-256 of the final ROM (after decryption and unpacking), 64 hex digits in any case |
-| `keep-rom` | `false` | Keep the temporary ROM after the action and export `CEBOX_ROM` with its path for later steps. The wipe is skipped only for the exact text `true` |
+| `keep-rom` | `false` | Keep the temporary ROM after the action and export `CEBOX_ROM` with its path for later steps |
 
 ## Tests
 
@@ -54,7 +54,7 @@ See [Supplying the ROM](rom.md) for the full details. Give at most one of `rom-u
 | `args` | | Extra arguments appended to the `cebox test` command line, as a list |
 | `report-dir` | `cebox-report` | Where `report.json`, `junit.xml`, session output and `service.log` are written. Created when missing |
 | `artifacts-dir` | `cebox-artifacts` | Where failing tests save screenshots, states and traces. Passed as `--artifacts` |
-| `fail-on-failure` | `true` | Fail the step when a test fails or errors (exit code 1). Compared as the exact text `true`. Configuration errors always fail |
+| `fail-on-failure` | `true` | Fail the step when a test fails or errors (exit code 1). Configuration errors always fail |
 
 The action always passes `--json`, `--junit` and `--artifacts`, and `--rom` when it prepared a ROM. The full command is printed in the log before it runs, for example:
 
@@ -86,7 +86,7 @@ The service step runs when `service` or `wait-for` is set. `wait-for` alone is u
 | --- | --- | --- |
 | `session-script` | | JSON lines file run through `cebox serve` after the tests. Relative to `working-directory` |
 | `session-open-rom` | `true` | Open the prepared ROM first when the script has no `open` request |
-| `session-fail-on-error` | `true` | Fail the step when a session answer has `"ok": false` or is not JSON. Compared as the exact text `true` |
+| `session-fail-on-error` | `true` | Fail the step when a session answer has `"ok": false` or is not JSON. |
 
 Script rules:
 

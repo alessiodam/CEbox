@@ -44,7 +44,7 @@ Inputs that reach URLs, file names or command lines are checked before use. A ba
 | `version`, `source-ref` | Letters, digits, `_`, `.`, `/` and `-`, not starting with `-`, no `..` |
 | `install` | `auto`, `release` or `source` |
 | Flags | `true`, `false` and their usual spellings |
-| `rom-url` | A valid `http` or `https` URL, at most 8 MiB of data |
+| `rom-url` | A valid `https` URL (`http` only to the local machine), at most 8 MiB of data |
 | `rom-base64` | Valid base64 |
 | `rom-sha256` | 64 hexadecimal digits |
 | The ROM | Not empty, at most 4 MiB, also after gzip unpacking |

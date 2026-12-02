@@ -78,8 +78,7 @@ The upload step uploads two folders, `artifacts-dir` and `report-dir`, as one ar
 
 Nothing is uploaded when the test step itself failed, for example on an invalid `shard`. Empty folders upload nothing, and the step does not fail when there are no files.
 
-!!! note
-    With `run-tests: false` the exit code is empty, which `on-failure` treats as not `0`. Whatever is in the report folder (for example session answers) is uploaded.
+With `run-tests: false`, `on-failure` uploads only when a session request failed.
 
 ### Name
 
