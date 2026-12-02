@@ -1,9 +1,10 @@
-use gpui::{Context, Div, FontWeight, Stateful, deferred, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Stateful, deferred, div, prelude::*, px, rgb};
 
 use crate::{
     capture::VIDEO_FORMATS,
     debugger::Step,
     layout::Layout,
+    logo::toolbar_logo,
     recent,
     settings::Settings,
     shell::{Menu, Shell},
@@ -212,21 +213,11 @@ impl Shell {
         let title = div()
             .flex_1()
             .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
             .overflow_hidden()
             .whitespace_nowrap()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("CEbox"))
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .text_color(rgb(COLOR_MUTED))
-                    .child(self.title.clone()),
-            );
+            .text_ellipsis()
+            .text_color(rgb(COLOR_MUTED))
+            .child(self.title.clone());
         div()
             .flex_none()
             .h(px(TOOLBAR_HEIGHT))
@@ -238,6 +229,7 @@ impl Shell {
             .bg(rgb(COLOR_SURFACE))
             .border_b_1()
             .border_color(rgb(COLOR_EDGE))
+            .child(toolbar_logo())
             .child(files)
             .child(divider())
             .child(run)

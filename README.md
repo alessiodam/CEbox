@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.svg" width="160" alt="CEbox logo"></p>
+
 # CEbox
 
 [![CI](https://github.com/alessiodam/CEbox/actions/workflows/ci.yml/badge.svg)](https://github.com/alessiodam/CEbox/actions/workflows/ci.yml)

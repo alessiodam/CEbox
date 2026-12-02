@@ -7,6 +7,7 @@ mod files;
 mod keymap;
 mod keys;
 mod layout;
+mod logo;
 mod projects;
 mod raster;
 mod recent;
@@ -89,6 +90,7 @@ fn open_calculator(calc: Calc, title: String, layout: Layout, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         app_id: Some("cebox".to_string()),
+        icon: logo::window_icon(),
         window_min_size: Some(size(px(MINIMUM_WIDTH), px(MINIMUM_HEIGHT))),
         titlebar: Some(TitlebarOptions {
             title: Some("CEbox".into()),

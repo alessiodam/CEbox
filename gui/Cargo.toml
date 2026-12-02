@@ -10,4 +10,4 @@ cebox = { path = "../cli" }
 cebox-core = { path = "../core" }
 gpui = { git = "https://github.com/zed-industries/zed", rev = "06e8349f72605d35a4f21557638fe28c657a7e83", default-features = false, features = ["wayland", "x11"] }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "06e8349f72605d35a4f21557638fe28c657a7e83", default-features = false, features = ["wayland", "x11"] }
-image = { version = "=0.25.10", default-features = false, features = ["gif"] }
+image = { version = "=0.25.10", default-features = false, features = ["gif", "png"] }
