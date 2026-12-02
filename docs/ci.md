@@ -124,7 +124,7 @@ Tests that use the built-in NAT need no root and no network setup on the runner.
 - **Load symbols.** `calc:load_symbols("ti84pceg.inc")` or your program's own equates make addresses and expressions readable and robust when code moves.
 - **Compare screens with references.** `expect_screen(calc):to_match("done.png")` writes `actual.png` and `diff.png` on a mismatch, so you can see the difference from the CI artifacts.
 - **Pin the ROM and the CEbox version.** The same ROM and CEbox version give the same cycles and screens; a different OS version can change screens and timing.
-- **Run in parallel.** Test files run on all CPU threads by default (`--jobs`). Each test gets a fresh booted machine, so tests never leak state into each other.
+- **Run in parallel.** Test files, and the tests inside a file when threads are left over, run on all CPU threads by default (`--jobs`). Each test gets a fresh booted machine, so tests never leak state into each other.
 
 ## Replaying a failure
 

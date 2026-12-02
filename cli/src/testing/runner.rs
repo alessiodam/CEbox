@@ -1,6 +1,11 @@
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -24,6 +29,7 @@ pub struct Settings {
     pub artifacts: PathBuf,
     pub timeout: Duration,
     pub filter: Option<String>,
+    pub workers: usize,
 }
 
 pub struct Job<'a> {
@@ -212,7 +218,13 @@ fn run_setup(lua: &Lua, setup: &Function, booted: &Calc) -> mlua::Result<Calc> {
     Ok(calc)
 }
 
-pub fn run_file(job: &Job, settings: &Settings) -> Vec<TestResult> {
+struct Loaded {
+    lua: Lua,
+    tests: Vec<TestCase>,
+    setup: Option<Function>,
+}
+
+fn load(job: &Job, settings: &Settings) -> Result<Loaded, Box<TestResult>> {
     let prepared = script::prepare(
         job.path,
         Some(&settings.artifacts),
@@ -231,67 +243,127 @@ pub fn run_file(job: &Job, settings: &Settings) -> Vec<TestResult> {
         }
         Ok((lua, registry))
     });
-    let (lua, registry) = match prepared {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            return vec![errored(
-                job,
-                FILE_TEST_NAME,
-                Outcome {
-                    status: Status::Error,
-                    message: error.to_string(),
-                    location: None,
-                },
-            )];
-        }
-    };
+    let (lua, registry) = prepared.map_err(|error| {
+        Box::new(errored(
+            job,
+            FILE_TEST_NAME,
+            Outcome {
+                status: Status::Error,
+                message: error.to_string(),
+                location: None,
+            },
+        ))
+    })?;
     let loaded =
         sandbox::load_file(&lua, job.path, &job.display).and_then(|chunk| chunk.call::<()>(()));
     if let Err(error) = loaded {
         let outcome = classify(&error, job, timed_out(&lua));
-        return vec![errored(job, FILE_TEST_NAME, outcome)];
+        return Err(Box::new(errored(job, FILE_TEST_NAME, outcome)));
     }
     registry.borrow_mut().close();
     let tests = std::mem::take(&mut registry.borrow_mut().tests);
     let setup = registry.borrow_mut().setup.take();
-    let chosen: Vec<&TestCase> = tests
-        .iter()
-        .filter(|test| selected(test, job, settings.filter.as_deref()))
-        .collect();
-    let mut results = Vec::new();
-    if chosen.is_empty() {
-        return results;
+    Ok(Loaded { lua, tests, setup })
+}
+
+fn run_case(
+    loaded: &Loaded,
+    job: &Job,
+    settings: &Settings,
+    index: usize,
+    start: &Calc,
+) -> TestResult {
+    let test = &loaded.tests[index];
+    match &test.function {
+        None => blank(job, &test.name, Status::Skipped),
+        Some(function) => run_test(&loaded.lua, job, settings, test, function, start),
     }
-    let start = match &setup {
+}
+
+fn run_parallel(
+    loaded: &Loaded,
+    job: &Job,
+    settings: &Settings,
+    chosen: &[usize],
+    start: &Calc,
+) -> Vec<TestResult> {
+    let next = AtomicUsize::new(0);
+    let collected: Mutex<Vec<Option<TestResult>>> = Mutex::new(vec![None; chosen.len()]);
+    let work = |loaded: &Loaded| {
+        loop {
+            let slot = next.fetch_add(1, Ordering::Relaxed);
+            let Some(index) = chosen.get(slot) else {
+                break;
+            };
+            let result = run_case(loaded, job, settings, *index, start);
+            collected.lock().expect("a test worker panicked")[slot] = Some(result);
+        }
+    };
+    let count = loaded.tests.len();
+    thread::scope(|scope| {
+        for _ in 1..settings.workers.min(chosen.len()) {
+            scope.spawn(|| match load(job, settings) {
+                Ok(worker) if worker.tests.len() == count => work(&worker),
+                _ => {}
+            });
+        }
+        work(loaded);
+    });
+    collected
+        .into_inner()
+        .expect("a test worker panicked")
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+pub fn run_file(job: &Job, settings: &Settings) -> Vec<TestResult> {
+    let loaded = match load(job, settings) {
+        Ok(loaded) => loaded,
+        Err(result) => return vec![*result],
+    };
+    let chosen: Vec<usize> = loaded
+        .tests
+        .iter()
+        .enumerate()
+        .filter(|(_, test)| selected(test, job, settings.filter.as_deref()))
+        .map(|(index, _)| index)
+        .collect();
+    if chosen.is_empty() {
+        return Vec::new();
+    }
+    let start = match &loaded.setup {
         None => Ok(job.booted.clone()),
-        Some(setup) => run_setup(&lua, setup, job.booted)
-            .map_err(|error| classify(&error, job, timed_out(&lua))),
+        Some(setup) => run_setup(&loaded.lua, setup, job.booted)
+            .map_err(|error| classify(&error, job, timed_out(&loaded.lua))),
     };
     let start = match start {
         Ok(start) => start,
         Err(outcome) => {
-            for test in chosen {
-                let message = format!("setup failed: {}", outcome.message);
-                results.push(errored(
-                    job,
-                    &test.name,
-                    Outcome {
-                        status: Status::Error,
-                        message,
-                        location: outcome.location.clone(),
-                    },
-                ));
-            }
-            return results;
+            return chosen
+                .iter()
+                .map(|index| {
+                    errored(
+                        job,
+                        &loaded.tests[*index].name,
+                        Outcome {
+                            status: Status::Error,
+                            message: format!("setup failed: {}", outcome.message),
+                            location: outcome.location.clone(),
+                        },
+                    )
+                })
+                .collect();
         }
     };
-    for test in chosen {
-        results.push(match &test.function {
-            None => blank(job, &test.name, Status::Skipped),
-            Some(function) => run_test(&lua, job, settings, test, function, &start),
-        });
+    if settings.workers > 1 && chosen.len() > 1 {
+        run_parallel(&loaded, job, settings, &chosen, &start)
+    } else {
+        chosen
+            .iter()
+            .map(|index| run_case(&loaded, job, settings, *index, &start))
+            .collect()
     }
-    results
 }
 
 #[cfg(test)]
@@ -307,5 +379,54 @@ mod tests {
             Some("tests/home.test.lua:12")
         );
         assert_eq!(location_in("home.test.lua: no line", path, "x"), None);
+    }
+
+    fn run_with_workers(workers: usize) -> Vec<(String, Status)> {
+        let folder =
+            std::env::temp_dir().join(format!("cebox-parallel-{}-{workers}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("order.test.lua");
+        std::fs::write(
+            &path,
+            "setup(function(calc) calc:poke(0xD00000, \"\\7\") end)\n\
+             for index = 1, 6 do\n\
+               test(\"case \" .. index, function(calc)\n\
+                 expect(calc:memory(0xD00000, 1):byte()):to_be(7)\n\
+                 calc:poke(0xD00000, string.char(index))\n\
+                 if index == 4 then error(\"four\") end\n\
+               end)\n\
+             end\n\
+             skip(\"skipped\", function() end)\n",
+        )
+        .unwrap();
+        let booted = Calc::new(&[0xFF; 0x100]).unwrap();
+        let job = Job {
+            path: &path,
+            display: "order.test.lua".to_string(),
+            booted: &booted,
+            rom: folder.join("unused.rom"),
+        };
+        let settings = Settings {
+            artifacts: folder.join("artifacts"),
+            timeout: Duration::from_secs(5),
+            filter: None,
+            workers,
+        };
+        let results = run_file(&job, &settings)
+            .into_iter()
+            .map(|result| (result.name, result.status))
+            .collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        results
+    }
+
+    #[test]
+    fn tests_of_one_file_run_in_parallel_with_the_same_results_in_order() {
+        let serial = run_with_workers(1);
+        assert_eq!(serial.len(), 7);
+        assert_eq!(serial[3], ("case 4".to_string(), Status::Error));
+        assert_eq!(serial[0], ("case 1".to_string(), Status::Pass));
+        assert_eq!(serial[6], ("skipped".to_string(), Status::Skipped));
+        assert_eq!(run_with_workers(4), serial);
     }
 }

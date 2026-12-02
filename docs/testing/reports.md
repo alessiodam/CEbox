@@ -14,7 +14,7 @@ cebox test [PATHS...] [--rom ROM] [--filter TEXT] [--jobs N] [--shard INDEX/COUN
 | `PATHS...` | Test files or folders. Folders are searched for `*.test.lua`. Default: the current folder |
 | `--rom ROM` | The ROM image to boot. See [Finding the ROM](#finding-the-rom) |
 | `--filter TEXT` | Run only tests whose full name or file path contains `TEXT`, ignoring case |
-| `--jobs N` | Run test files in parallel on `N` threads, 1 to 256. Default: the number of CPU threads |
+| `--jobs N` | Run test files, and the tests inside them, in parallel on `N` threads, 1 to 256. Default: the number of CPU threads |
 | `--shard INDEX/COUNT` | Run only one share of the test files, to split a suite across CI jobs. See [Sharding](#sharding) |
 | `--json FILE` | Write a [JSON report](#json-report) |
 | `--junit FILE` | Write a [JUnit XML report](#junit-report) |
@@ -35,7 +35,7 @@ cebox test --filter "home screen" --json report.json --junit junit.xml
 - Hidden files and folders (names starting with `.`), and folders named `target` or `node_modules`, are skipped. The search goes at most 32 folders deep and stops with an error past 100,000 files.
 - A file named on the command line runs even if its name does not end in `.test.lua`.
 - A file found twice, for example through a folder and by name, runs once.
-- Test files run in parallel. Tests inside one file run in order, one after the other.
+- Test files run in parallel. When there are more threads than files, the tests inside a file share the spare threads, each starting from its own copy of the `setup` machine. Results stay in file order.
 
 ## Finding the ROM
 

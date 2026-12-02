@@ -119,6 +119,7 @@ pub fn run(arguments: &[String]) -> u8 {
             .unwrap_or_else(|| PathBuf::from(DEFAULT_ARTIFACTS)),
         timeout: options.timeout,
         filter: options.filter.clone(),
+        workers: (options.jobs / files.len().min(options.jobs).max(1)).max(1),
     };
     let jobs: Vec<Job> = files
         .iter()

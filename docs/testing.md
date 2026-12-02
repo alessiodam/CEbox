@@ -73,7 +73,7 @@ my-program/
 
 - Test files end in `.test.lua`. Folders are searched recursively; hidden folders, `target` and `node_modules` are skipped.
 - Paths in a test (`calc:send`, `expect_screen`, `require`, `io.open`) are relative to the test file's folder, and must stay inside it or the artifacts folder. Put the files a test needs at or below its folder, or copy them there as a build step.
-- Each file runs on its own, in parallel with the others. Tests inside one file run in order.
+- Each file runs on its own, in parallel with the others. When there are more threads than files, the tests inside a file also run in parallel, each on its own copy of the machine `setup` left behind; results are still reported in file order.
 - `cebox-artifacts/` appears when a test fails. Add it to `.gitignore`.
 
 ## How a test runs
