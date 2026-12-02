@@ -15,6 +15,7 @@ use cebox::network::{
 use libfuzzer_sys::fuzz_target;
 
 const CLOCK_SECONDS: u64 = 1_700_000_000;
+const NETMASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 
 fn transport(protocol: u8, payload: &[u8], addresses: &dhcp::Addresses) {
     match protocol {
@@ -37,7 +38,9 @@ fuzz_target!(|data: &[u8]| {
     let addresses = dhcp::Addresses {
         server: GATEWAY,
         client: GUEST,
-        dns: DNS,
+        mask: NETMASK,
+        dns: Some(DNS),
+        ntp: Some(GATEWAY),
     };
     let _ = offload::reply(data);
     let _ = dhcp::reply(data, &addresses);
