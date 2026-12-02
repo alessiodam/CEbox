@@ -72,6 +72,11 @@ impl Control {
         self.ports[0x0F] = 0x02;
     }
 
+    #[inline]
+    pub fn protects(&self, address: u32) -> bool {
+        address >= self.protected_start && address <= self.protected_end
+    }
+
     pub fn protected_ports_unlocked(&self) -> bool {
         self.protected_ports_unlocked & 4 != 0
     }

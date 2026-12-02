@@ -4,7 +4,7 @@ use crate::{
         FLAG_C, FLAG_H, FLAG_PV, FLAG_S, FLAG_UNDOCUMENTED, FLAG_Z, PREFIX_IX, PREFIX_IY,
         PREFIX_NONE,
         alu::{half_add, half_add_word, half_sub, sign_zero, sign_zero_parity, word_top_bit},
-        mask_mode,
+        dispatch, mask_mode,
     },
     debug::FrameKind,
     schedule::SIGNAL_RESET,
@@ -48,7 +48,7 @@ impl Calc {
             } else {
                 let opcode = self.fetch_byte();
                 self.cpu.r = self.cpu.r.wrapping_add(2);
-                self.execute_opcode(opcode)
+                dispatch::execute(self, opcode)
             };
             match flow {
                 Flow::Done => {
@@ -70,12 +70,22 @@ impl Calc {
         }
     }
 
+    fn continue_prefixed(&mut self) -> Flow {
+        if self.cpu.suffix {
+            return Flow::Prefix;
+        }
+        let opcode = self.fetch_byte();
+        self.cpu.r = self.cpu.r.wrapping_add(2);
+        dispatch::execute(self, opcode)
+    }
+
     fn prefixed_trap(&mut self) -> Flow {
         self.trap();
         Flow::Done
     }
 
-    fn execute_opcode(&mut self, opcode: u8) -> Flow {
+    #[inline(always)]
+    pub(super) fn execute_opcode(&mut self, opcode: u8) -> Flow {
         let op = Opcode::new(opcode);
         let prefixed = self.cpu.prefix != PREFIX_NONE;
         match op.x {
@@ -115,6 +125,7 @@ impl Calc {
         }
     }
 
+    #[inline(always)]
     fn move_register(&mut self, source: u8, destination: u8) {
         let prefix = self.cpu.prefix;
         self.cpu.prefix = if destination != 6 {
@@ -133,6 +144,7 @@ impl Calc {
         self.cpu_prefetch(target, self.cpu.adl);
     }
 
+    #[inline(always)]
     fn execute_x0(&mut self, op: &Opcode, prefixed: bool) -> Flow {
         match op.z {
             0 => {
@@ -296,6 +308,7 @@ impl Calc {
         Flow::Done
     }
 
+    #[inline(always)]
     fn execute_x3(&mut self, opcode: u8, op: &Opcode, prefixed: bool) -> Flow {
         if prefixed && opcode & 1 == 0 {
             return self.prefixed_trap();
@@ -379,7 +392,7 @@ impl Calc {
                                 return self.prefixed_trap();
                             }
                             self.cpu.prefix = PREFIX_IX;
-                            return Flow::Prefix;
+                            return self.continue_prefixed();
                         }
                         2 => return self.execute_extended(),
                         _ => {
@@ -387,7 +400,7 @@ impl Calc {
                                 return self.prefixed_trap();
                             }
                             self.cpu.prefix = PREFIX_IY;
-                            return Flow::Prefix;
+                            return self.continue_prefixed();
                         }
                     }
                 }
@@ -409,6 +422,7 @@ impl Calc {
         Flow::Done
     }
 
+    #[inline(always)]
     fn execute_x3_z3(&mut self, op: &Opcode, prefixed: bool) -> Flow {
         if prefixed && op.y != 1 && op.y != 4 {
             return self.prefixed_trap();
@@ -459,6 +473,11 @@ impl Calc {
     fn execute_bit_group(&mut self, prefixed: bool) {
         let address = self.index_address();
         let opcode = self.fetch_byte();
+        dispatch::execute_bit(self, opcode, prefixed, address);
+    }
+
+    #[inline(always)]
+    pub(super) fn execute_bit_opcode(&mut self, opcode: u8, prefixed: bool, address: u32) {
         let op = Opcode::new(opcode);
         if !prefixed {
             self.cpu.r = self.cpu.r.wrapping_add(2);

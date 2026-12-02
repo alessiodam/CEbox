@@ -100,6 +100,7 @@ impl Calc {
         }
     }
 
+    #[inline(always)]
     pub(super) fn rotate(&mut self, operation: u8, register: u8, address: u32, value: u8) {
         let high = value >> 7;
         let low = value & 1;

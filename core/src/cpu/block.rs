@@ -10,6 +10,10 @@ use crate::{
 
 const TRAP_RESUME_OFFSET: u32 = 2;
 const SHORT_REPEAT_OPCODES: [u8; 5] = [0x92, 0x9A, 0x9C, 0xBA, 0xCA];
+const OPCODE_LDI: u8 = 0xA0;
+const OPCODE_LDD: u8 = 0xA8;
+const OPCODE_LDIR: u8 = 0xB0;
+const OPCODE_LDDR: u8 = 0xB8;
 
 fn block_valid(opcode: u8) -> bool {
     let op = Opcode::new(opcode);
@@ -93,7 +97,18 @@ impl Calc {
     }
 
     fn run_block(&mut self) -> bool {
-        let op = Opcode::new(self.cpu.block_opcode);
+        match self.cpu.block_opcode {
+            OPCODE_LDI => self.run_block_for(OPCODE_LDI),
+            OPCODE_LDD => self.run_block_for(OPCODE_LDD),
+            OPCODE_LDIR => self.run_block_for(OPCODE_LDIR),
+            OPCODE_LDDR => self.run_block_for(OPCODE_LDDR),
+            opcode => self.run_block_for(opcode),
+        }
+    }
+
+    #[inline(always)]
+    fn run_block_for(&mut self, opcode: u8) -> bool {
+        let op = Opcode::new(opcode);
         let group = op.x << 2 | op.p;
         let delta: i32 = if op.q != 0 { -1 } else { 1 };
         let mut internal_cycles = 1;
@@ -224,7 +239,7 @@ impl Calc {
                 mask_mode(self.cpu.hl().wrapping_add_signed(delta), self.cpu.long_data);
             self.schedule.cycles += internal_cycles;
             if repeat {
-                let step = if SHORT_REPEAT_OPCODES.contains(&self.cpu.block_opcode) {
+                let step = if SHORT_REPEAT_OPCODES.contains(&opcode) {
                     2
                 } else {
                     4

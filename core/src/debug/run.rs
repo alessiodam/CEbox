@@ -5,6 +5,7 @@ use crate::{
         Access, AccessMask, Context, Expression, Frame, FrameKind, LogEntry, SoftwareCommand,
         StopReason,
     },
+    fast_run::RunBounds,
 };
 
 const CONSOLE_OUTPUT: u32 = 0xFB_0000;
@@ -140,6 +141,7 @@ impl Calc {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn debug_read(&mut self, address: u32, value: u8) {
         if let Some(id) = self.debug.hit(address, Access::Read)
             && self.breakpoint_fires(
@@ -160,6 +162,7 @@ impl Calc {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn debug_write(&mut self, address: u32, value: u8) {
         if self.debug.armed(Access::Write)
             && let Some(id) = self.debug.hit(address, Access::Write)
@@ -263,6 +266,7 @@ impl Calc {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn debug_port_read(&mut self, port: u16, value: u8) {
         if let Some(watch) = self.debug.port(port)
             && watch.read
@@ -275,6 +279,7 @@ impl Calc {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn debug_port_write(&mut self, port: u16, value: u8) -> bool {
         let Some(watch) = self.debug.port(port) else {
             return false;
@@ -318,13 +323,16 @@ impl Calc {
     }
 
     pub fn run(&mut self, limit: RunLimit) -> StopReason {
-        let start_cycles = self.elapsed_cycles();
-        let start_instructions = self.instructions;
-        let start_frames = self.frames;
+        let bounds = RunBounds::new(self, limit);
+        let unwatched = self.debug.until.is_none() && !self.debug.counting();
         self.debug.pending = None;
         self.debug.resume_address = Some(self.cpu.pc);
         loop {
-            self.step();
+            if unwatched && self.phase == Phase::Inner && !self.debug.armed(Access::Execute) {
+                self.run_unwatched(&bounds);
+            } else {
+                self.step();
+            }
             if self.debug.basic_moved {
                 self.debug.basic_moved = false;
                 self.check_basic_breakpoints();
@@ -338,16 +346,7 @@ impl Calc {
                 self.debug.remove_temporary();
                 return reason;
             }
-            let cycles_done = limit
-                .cycles
-                .is_some_and(|cycles| self.elapsed_cycles().wrapping_sub(start_cycles) >= cycles);
-            let instructions_done = limit
-                .instructions
-                .is_some_and(|instructions| self.instructions - start_instructions >= instructions);
-            let frames_done = limit
-                .frames
-                .is_some_and(|frames| self.frames - start_frames >= frames);
-            if cycles_done || instructions_done || frames_done {
+            if bounds.reached(self) {
                 self.debug.remove_temporary();
                 return StopReason::Limit;
             }

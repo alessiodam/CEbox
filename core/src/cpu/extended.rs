@@ -3,6 +3,7 @@ use crate::{
     cpu::{
         FLAG_C, FLAG_H, FLAG_N, FLAG_PV, FLAG_UNDOCUMENTED, PREFIX_IX, PREFIX_IY, PREFIX_NONE,
         alu::{half_add_word, half_sub, half_sub_word, sign_zero, sign_zero_parity, word_top_bit},
+        dispatch,
         execute::{Flow, Opcode},
         mask_mode,
     },
@@ -22,6 +23,11 @@ impl Calc {
         self.cpu.prefix = PREFIX_NONE;
         let opcode = self.fetch_byte();
         self.cpu.r = self.cpu.r.wrapping_add(2);
+        dispatch::execute_extended(self, opcode)
+    }
+
+    #[inline(always)]
+    pub(super) fn execute_extended_opcode(&mut self, opcode: u8) -> Flow {
         let op = Opcode::new(opcode);
         match op.x {
             0 => self.extended_x0(&op),
@@ -57,6 +63,7 @@ impl Calc {
         self.cpu.f = sign_zero_parity(value) | (self.cpu.f & FLAG_UNDOCUMENTED) | FLAG_H;
     }
 
+    #[inline(always)]
     fn extended_x0(&mut self, op: &Opcode) {
         match op.z {
             0 => {
@@ -107,6 +114,7 @@ impl Calc {
         }
     }
 
+    #[inline(always)]
     fn extended_x1(&mut self, op: &Opcode) {
         match op.z {
             0 => {
@@ -186,6 +194,7 @@ impl Calc {
             | half;
     }
 
+    #[inline(always)]
     fn extended_x1_z4(&mut self, op: &Opcode) {
         if op.q != 0 {
             self.schedule.cycles += 4;
@@ -221,6 +230,7 @@ impl Calc {
         }
     }
 
+    #[inline(always)]
     fn extended_x1_z5(&mut self, op: &Opcode) {
         match op.y {
             0 | 1 => {
@@ -245,6 +255,7 @@ impl Calc {
         }
     }
 
+    #[inline(always)]
     fn extended_x1_z7(&mut self, op: &Opcode) {
         match op.y {
             0 => self.cpu.i = u16::from(self.cpu.a),

@@ -1,5 +1,6 @@
 mod alu;
 mod block;
+mod dispatch;
 mod execute;
 mod extended;
 
@@ -155,7 +156,7 @@ impl Calc {
     pub(crate) fn cpu_prefetch(&mut self, address: u32, long: bool) {
         self.cpu.adl = long;
         self.cpu.pc = self.address_mode(address, long);
-        self.cpu.prefetch = self.read_memory(self.cpu.pc, true);
+        self.fetch_into_prefetch(self.cpu.pc);
     }
 
     fn fetch_byte(&mut self) -> u8 {
@@ -195,12 +196,12 @@ impl Calc {
 
     fn read_byte(&mut self, address: u32) -> u8 {
         let address = self.address_mode(address, self.cpu.long_data);
-        self.read_memory(address, false)
+        self.read_data(address)
     }
 
     fn write_byte(&mut self, address: u32, value: u8) {
         let address = self.address_mode(address, self.cpu.long_data);
-        self.write_memory(address, value);
+        self.write_data(address, value);
     }
 
     fn read_word(&mut self, address: u32) -> u32 {
@@ -240,14 +241,14 @@ impl Calc {
         let pointer = self.stack_pointer(long);
         let address = self.address_mode(pointer, long);
         self.set_stack_pointer(long, pointer.wrapping_add(1));
-        self.read_memory(address, false)
+        self.read_data(address)
     }
 
     fn push_byte_mode(&mut self, value: u8, long: bool) {
         let pointer = self.stack_pointer(long).wrapping_sub(1);
         self.set_stack_pointer(long, pointer);
         let address = self.address_mode(pointer, long);
-        self.write_memory(address, value);
+        self.write_data(address, value);
     }
 
     fn push_word(&mut self, value: u32) {
@@ -323,24 +324,36 @@ impl Calc {
         mask_mode(value, self.cpu.long_data)
     }
 
+    #[inline]
     fn read_register(&mut self, register: u8) -> u8 {
-        let address = if register == 6 {
-            self.index_address()
-        } else {
-            0
-        };
-        self.read_register_at(register, address)
+        if register == 6 {
+            return self.read_indexed_memory();
+        }
+        self.read_register_at(register, 0)
     }
 
+    #[inline(never)]
+    fn read_indexed_memory(&mut self) -> u8 {
+        let address = self.index_address();
+        self.read_byte(address)
+    }
+
+    #[inline]
     fn write_register(&mut self, register: u8, value: u8) {
-        let address = if register == 6 {
-            self.index_address()
+        if register == 6 {
+            self.write_indexed_memory(value);
         } else {
-            0
-        };
-        self.write_register_at(register, address, value);
+            self.write_register_at(register, 0, value);
+        }
     }
 
+    #[inline(never)]
+    fn write_indexed_memory(&mut self, value: u8) {
+        let address = self.index_address();
+        self.write_byte(address, value);
+    }
+
+    #[inline]
     fn read_register_at(&mut self, register: u8, address: u32) -> u8 {
         let index = self.cpu.index[self.cpu.prefix];
         match register {
@@ -355,6 +368,7 @@ impl Calc {
         }
     }
 
+    #[inline]
     fn write_register_at(&mut self, register: u8, address: u32, value: u8) {
         let index = &mut self.cpu.index[self.cpu.prefix];
         match register {

@@ -259,7 +259,15 @@ impl Calc {
         }
     }
 
+    #[inline]
     pub(crate) fn process_pending_events(&mut self) {
+        if self.schedule.event_due() {
+            self.process_due_events();
+        }
+    }
+
+    #[inline(never)]
+    fn process_due_events(&mut self) {
         while self.schedule.event_due() {
             let event = self.schedule.take_next_event();
             self.handle_event(event);

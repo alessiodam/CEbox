@@ -220,6 +220,18 @@ impl Schedule {
         self.now()
     }
 
+    #[inline]
+    pub fn memory_access_quiet(&self) -> bool {
+        let now = self.now();
+        now >= self.last_memory && !(self.dma.active && now >= self.dma.timestamp)
+    }
+
+    #[inline]
+    pub fn quiet_memory_access(&mut self, duration: u64) {
+        self.cycles += duration;
+        self.last_memory = self.now();
+    }
+
     pub fn dma_timestamp(&self) -> Option<u64> {
         self.dma.active.then_some(self.dma.timestamp)
     }
@@ -258,6 +270,11 @@ impl Schedule {
 
     pub fn event_due(&self) -> bool {
         self.next_event_cycle <= self.cycles
+    }
+
+    #[inline]
+    pub fn event_due_after(&self, cycles: u64) -> bool {
+        self.next_event_cycle <= self.cycles + cycles
     }
 
     pub fn restore_next(&mut self) {

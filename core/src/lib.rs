@@ -8,6 +8,8 @@ mod control;
 mod cpu;
 pub mod debug;
 pub mod disassembler;
+mod fast_bus;
+mod fast_run;
 mod flash;
 pub mod flashfile;
 mod interrupt;

@@ -207,6 +207,13 @@ impl FlashChip {
         }
     }
 
+    #[inline]
+    pub fn idle_read(&self, address: u32) -> Option<u8> {
+        let address = address & (FLASH_SIZE as u32 - 1);
+        (self.command == Command::None)
+            .then(|| self.data.get(address as usize).copied().unwrap_or(0xFF))
+    }
+
     pub fn read(&mut self, address: u32) -> u8 {
         let address = address & (FLASH_SIZE as u32 - 1);
         match self.command {
