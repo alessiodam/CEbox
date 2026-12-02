@@ -19,6 +19,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   TAG: ${{ inputs.tag || github.ref_name }}
+  CE_ROM_URL: https://portfolio-s3.alessiodam.dev/ti84pce/ce.rom.gpg
 
 jobs:
   ci:
@@ -36,18 +37,23 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
             gui: "true"
+            pgo: "true"
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
             gui: "true"
+            pgo: "true"
           - target: aarch64-apple-darwin
             os: macos-latest
             gui: "false"
+            pgo: "true"
           - target: x86_64-apple-darwin
             os: macos-latest
             gui: "false"
+            pgo: "false"
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             gui: "false"
+            pgo: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,8 +63,58 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           targets: ${{ matrix.target }}
+          components: llvm-tools
           gui: ${{ matrix.gui }}
           cache-key: release-${{ matrix.target }}
+
+      - name: Check for the ROM key
+        id: rom
+        if: matrix.pgo == 'true'
+        shell: bash
+        env:
+          CE_ROM_KEY: ${{ secrets.CE_ROM_KEY }}
+        run: |
+          if [ -n "$CE_ROM_KEY" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No CE_ROM_KEY, building without profile guided optimization"
+          fi
+
+      - name: Download and decrypt the ROM
+        if: steps.rom.outputs.present == 'true'
+        shell: bash
+        env:
+          CE_ROM_KEY: ${{ secrets.CE_ROM_KEY }}
+        run: |
+          umask 077
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ce.rom.gpg" "$CE_ROM_URL"
+          printf '%s' "$CE_ROM_KEY" | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 \
+            --output "$RUNNER_TEMP/ce.rom" --decrypt "$RUNNER_TEMP/ce.rom.gpg"
+          rm -f "$RUNNER_TEMP/ce.rom.gpg"
+
+      - name: Train the optimization profile
+        if: steps.rom.outputs.present == 'true'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          profiles="$RUNNER_TEMP/pgo"
+          RUSTFLAGS="-Cprofile-generate=$profiles" \
+            cargo build --release --locked --target "$TARGET" --target-dir target/pgo -p cebox
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          cebox="target/pgo/$TARGET/release/cebox$suffix"
+          "$cebox" boot --rom "$RUNNER_TEMP/ce.rom" --seconds 120 | grep '^ran'
+          if ! "$cebox" test examples/tests --rom "$RUNNER_TEMP/ce.rom" --artifacts "$RUNNER_TEMP/pgo-artifacts"; then
+            echo "::warning::The example tests failed while training the profile on $TARGET"
+          fi
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          "$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-profdata$suffix" merge -o "$RUNNER_TEMP/cebox.profdata" "$profiles"
+          echo "RUSTFLAGS=-Cprofile-use=$RUNNER_TEMP/cebox.profdata" >> "$GITHUB_ENV"
+
+      - name: Remove the ROM
+        if: always() && steps.rom.outputs.present == 'true'
+        shell: bash
+        run: shred -u "$RUNNER_TEMP/ce.rom" 2> /dev/null || rm -f "$RUNNER_TEMP/ce.rom"
 
       - name: Build
         shell: bash
