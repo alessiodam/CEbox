@@ -3,6 +3,7 @@ use std::fmt;
 use crate::{
     calc::Calc,
     debug::{RunLimit, StopReason},
+    interrupt::INTERRUPT_ON,
     keys::find_key,
     lcd::LCD_PIXELS,
 };
@@ -67,7 +68,7 @@ impl Calc {
         let mut idle = 0;
         for _ in 0..MAX_IDLE_WAIT_FRAMES {
             self.run_frames(1)?;
-            if self.cpu.halted {
+            if self.cpu.halted && self.schedule.interrupts.banks[0].enabled & INTERRUPT_ON != 0 {
                 idle += 1;
                 if idle >= IDLE_FRAMES {
                     return Ok(true);

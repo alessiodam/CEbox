@@ -33,3 +33,10 @@ test("a source breakpoint stops before its line runs", function(calc)
   calc:run{until_stable = true}
   expect_variable(calc, "B"):to_be(42)
 end)
+
+test("launching right after plugging in a USB device runs the program", function(calc)
+  calc:usb_attach("ethernet")
+  calc:launch("HELLO")
+  calc:run{until_stable = true}
+  expect_variable(calc, "B"):to_be(42)
+end)
