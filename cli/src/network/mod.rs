@@ -8,6 +8,7 @@ mod tcp;
 mod udp;
 
 use std::{
+    collections::VecDeque,
     net::Ipv4Addr,
     sync::{
         Arc,
@@ -26,6 +27,7 @@ pub use nat::{DNS, GATEWAY, GATEWAY_MAC, GUEST, Nat, system_dns};
 const POLL_INTERVAL: Duration = Duration::from_millis(1);
 const ALIASES_VARIABLE: &str = "CEBOX_ALIASES";
 const MAX_ALIASES: usize = 64;
+const BACKLOG_LIMIT: usize = 1024;
 
 pub type Alias = (Ipv4Addr, Ipv4Addr);
 
@@ -133,6 +135,7 @@ impl Network {
         }
         thread::spawn(move || {
             let mut backend = Backend::open(link);
+            let mut backlog: VecDeque<Vec<u8>> = VecDeque::new();
             while !stopping.load(Ordering::Relaxed) && Arc::strong_count(&wire) > 1 {
                 let (outgoing, requests): (Vec<Vec<u8>>, Vec<Vec<u8>>) = match wire.lock() {
                     Ok(mut wire) => (
@@ -151,16 +154,18 @@ impl Network {
                     };
                     wire.offload_replies.extend(replies);
                 }
-                let incoming = backend.exchange(&outgoing);
-                if !incoming.is_empty() {
+                for frame in backend.exchange(&outgoing) {
+                    if backlog.len() < BACKLOG_LIMIT {
+                        backlog.push_back(frame);
+                    }
+                }
+                if !backlog.is_empty() {
                     let Ok(mut wire) = wire.lock() else {
                         return;
                     };
-                    for frame in incoming {
-                        if wire.to_calculator.len() < WIRE_LIMIT {
-                            wire.to_calculator.push_back(frame);
-                        }
-                    }
+                    let room = WIRE_LIMIT.saturating_sub(wire.to_calculator.len());
+                    let count = room.min(backlog.len());
+                    wire.to_calculator.extend(backlog.drain(..count));
                 }
                 thread::sleep(POLL_INTERVAL);
             }
