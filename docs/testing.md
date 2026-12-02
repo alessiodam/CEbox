@@ -1,17 +1,34 @@
 # Testing calculator software
 
-For running tests in CI, see [ci.md](ci.md).
+`cebox test` runs tests for TI-84 Plus CE programs. Tests are Lua files. It is built for CE C and assembly developers, TI-BASIC developers, AI agents and the CEagle scanner:
 
-`cebox test` runs tests for TI-84 Plus CE programs written in Lua. It is built for CE C and assembly developers, TI-BASIC developers, AI agents and the CEagle scanner: tests are plain files, every run is deterministic, results come out as text, JSON or JUnit XML, and every failure leaves behind the files needed to replay it exactly.
+- Tests are plain files next to your code.
+- Every run is deterministic: the same ROM, test and CEbox version give the same cycles, memory and screens.
+- Results come out as text, JSON or JUnit XML.
+- Every failure leaves behind the files needed to replay it exactly.
+- No display is needed, so it runs anywhere, including CI.
 
-```sh
-cebox test                                  # every *.test.lua below the current folder
-cebox test examples/tests --rom os.rom      # one folder, an explicit ROM
-cebox test --filter "home screen" --json report.json --junit junit.xml
-cebox script tools/explore.lua --rom os.rom # run any Lua script against the emulator
+This page is the guide. The [Test API](testing/api.md) lists every function, [Running tests and reports](testing/reports.md) covers every option and output, and [CI](ci.md) shows how to run it in a pipeline.
+
+## Before you start
+
+You need the `cebox` binary (see [Install](getting-started/install.md)) and a ROM dumped from your own calculator (see [Getting a ROM](getting-started/rom.md)). CEbox does not ship one.
+
+Tell CEbox where the ROM is in one of three ways, checked in this order:
+
+1. `--rom path/to/rom.rom` on the command line
+2. the `CEBOX_ROM` environment variable
+3. a `cebox.toml` file in the test folder or any folder above it:
+
+```toml
+rom = "../ROM/rom_5.4.0034.rom"
 ```
 
+A relative path in `cebox.toml` is relative to that file. A `cebox.toml` at the root of your project is the easiest: every test below it finds the ROM.
+
 ## A first test
+
+Save this as `tests/home_screen.test.lua`:
 
 ```lua
 describe("home screen", function()
@@ -32,31 +49,47 @@ describe("home screen", function()
 end)
 ```
 
-Each test receives its own calculator, already booted to the home screen. When a reference PNG does not exist yet, the test fails and saves the current screen as `actual.png` in the artifacts folder; copy it next to the test to accept it.
+Run it:
 
-## Command line
-
-| Option | Meaning |
-| --- | --- |
-| `PATHS...` | Test files or folders. Folders are searched recursively for `*.test.lua`, skipping hidden folders, `target` and `node_modules`. Default: the current folder |
-| `--rom ROM` | The ROM image to boot |
-| `--filter TEXT` | Run only tests whose full name or file contains `TEXT`, ignoring case |
-| `--jobs N` | Test files run in parallel on `N` threads. Default: the number of CPU threads |
-| `--json FILE` | Write a JSON report |
-| `--junit FILE` | Write a JUnit XML report |
-| `--artifacts DIR` | Where failures save their files. Default: `cebox-artifacts` |
-| `--timeout SECONDS` | Wall time limit for each test, for `setup` and for loading a file. Default: 60 |
-| `--shard INDEX/COUNT` | Run only every `COUNT`th test file, starting with file `INDEX` (1 based) of the sorted list, to split a suite across CI jobs. `--shard 1/3`, `--shard 2/3` and `--shard 3/3` together run every file exactly once. A shard that ends up with no tests passes |
-
-The exit code is 0 when every test passes, 1 when any test fails or errors, and 2 for usage and configuration problems (unknown option, no test files, no ROM, a ROM that does not boot, no test matched the filter outside `--shard`). `cebox --version` prints the version, for example `cebox 0.1.0`.
-
-The ROM is found in this order: `--rom`, the `CEBOX_ROM` environment variable, then a `rom = "path"` line in the first `cebox.toml` found walking up from the test file. A relative path in `cebox.toml` is relative to that file.
-
-```toml
-rom = "../ROM/rom_5.4.0034.rom"
+```sh
+cebox test tests
 ```
 
-`CEBOX_ALIASES` sets NAT aliases for every `usb_attach("ethernet")` and `usb_attach("wifi")` in the run, as `GUEST=HOST` pairs separated by commas or spaces (`CEBOX_ALIASES="192.168.84.1=127.0.0.1"`). Aliases passed to `usb_attach` are applied after them and win for the same guest address. `cebox serve` and `cebox mcp` read it too.
+Each test receives its own calculator, `calc`, already booted to the home screen. The first run of the second test fails, because `home_screen_2_plus_2.png` does not exist yet: the test saves the current screen as `actual.png` in its artifacts folder and says where. Look at it, and if it is right, copy it next to the test as `home_screen_2_plus_2.png`. From then on the test compares against it.
+
+## File layout
+
+```text
+my-program/
+├── cebox.toml                  rom = "..."
+├── bin/
+│   └── MYPROG.8xp              your built program
+└── tests/
+    ├── menu.test.lua
+    ├── gameplay.test.lua
+    ├── title_screen.png        reference screens
+    └── helpers.lua             shared Lua code, loaded with require("helpers")
+```
+
+- Test files end in `.test.lua`. Folders are searched recursively; hidden folders, `target` and `node_modules` are skipped.
+- Paths in a test (`calc:send`, `expect_screen`, `require`, `io.open`) are relative to the test file's folder, and must stay inside it or the artifacts folder. Put the files a test needs at or below its folder, or copy them there as a build step.
+- Each file runs on its own, in parallel with the others. Tests inside one file run in order.
+- `cebox-artifacts/` appears when a test fails. Add it to `.gitignore`.
+
+## How a test runs
+
+1. CEbox boots the ROM once per run.
+2. For each file, `setup` (if there is one) runs once on a copy of the booted machine. The machine it leaves becomes the starting point for every test in the file. Use it for expensive preparation, such as sending your program:
+
+    ```lua
+    setup(function(calc)
+      calc:send("MYPROG.8xp")
+    end)
+    ```
+
+3. Each test gets a fresh copy of that starting point. `before_each` hooks run on it first, then the test.
+
+Tests never see each other's changes, and copies are instant, so a test costs only the emulated time it actually runs.
 
 ## Test files
 
@@ -64,15 +97,37 @@ rom = "../ROM/rom_5.4.0034.rom"
 | --- | --- |
 | `test(name, function(calc) ... end)` | A test. `calc` is a fresh calculator |
 | `skip(name, function(calc) ... end)` | A test that is reported as skipped and not run |
-| `describe(name, function() ... end)` | A group. Its name prefixes the test names, joined with `>` |
+| `describe(name, function() ... end)` | A group. Its name prefixes the test names, joined with ` > ` |
 | `before_each(function(calc) ... end)` | Runs on the test's calculator before every test in the same group and in nested groups |
-| `setup(function(calc) ... end)` | Runs once per file at the top level. The state it leaves becomes the starting point of every test in the file, so expensive preparation such as sending programs happens once |
+| `setup(function(calc) ... end)` | Runs once per file at the top level. The state it leaves becomes the starting point of every test in the file |
 
-The ROM is booted once per run. Every test starts from a copy of the booted machine, or of the machine `setup` left behind, so tests never see each other's changes and run in milliseconds.
+## Driving the calculator
+
+The most used methods. Every method is in the [Test API](testing/api.md#calculator-methods).
+
+| Method | What it does |
+| --- | --- |
+| `calc:press(key, ...)` | Presses [keys](reference/keys.md) one after the other, waiting for the OS before each key and after the last, so the result is ready |
+| `calc:type(text)` | Types text: digits, uppercase letters, `+ - * / ^ ( ) . , : "`, `~` for the negative sign, `→` for store, newline for enter |
+| `calc:send(path)` | Sends a `.8x*` file or a `.8ek` app over the emulated USB link |
+| `calc:send_program(name, source)` | Tokenizes TI-BASIC source and sends it as a program |
+| `calc:launch(name)` | Starts a program from the home screen |
+| `calc:run{...}` | Runs for a time (`frames`, `ms`, `cycles`), until an expression holds (`stop_when`), or until the screen settles (`until_stable`) |
+| `calc:screen_text()` | The screen as lines of text |
+| `calc:variables()` | The variables on the calculator |
+
+```lua
+test("the program stores its result", function(calc)
+  calc:send_program("HELLO", 'Disp "HELLO"\n6*7→B')
+  calc:launch("HELLO")
+  calc:run{until_stable = true}
+  expect_variable(calc, "B"):to_be(42)
+end)
+```
 
 ## Assertions
 
-Failed assertions report the expected and the actual value and the line in the test file.
+A failed assertion reports the expected value, the actual value and the line in the test file, and marks the test `fail`. Any other error marks it `error`.
 
 | Assertion | Passes when |
 | --- | --- |
@@ -86,77 +141,34 @@ Failed assertions report the expected and the actual value and the line in the t
 | `expect_variable(calc, name):to_be_near(value, epsilon)` | The real variable is within `epsilon` of `value` |
 | `expect_console(calc):to_contain(text)` | The debug console output (`dbg_printf` and friends) contains `text` |
 
-## The calculator
+Plain Lua works too: `error("the level did not load")` fails the test with that message (status `error`).
 
-| Method | What it does |
-| --- | --- |
-| `calc:press(key, ...)` | Presses keys one after the other. Before each key it waits until the OS is idle, and after the last key it waits again, so the result is ready |
-| `calc:type(text)` | Presses the keys that type `text`: digits, uppercase letters (through alpha), space, `+ - * / ^ ( ) . , : "`, `~` for the negative sign, `→` for store and newline for enter |
-| `calc:key(name, down)` | Holds (`true`) or releases (`false`) a key without running the emulator |
-| `calc:run{frames=, ms=, cycles=, stop_when=}` | Runs for that long, or with `stop_when` until an expression becomes true (reason `condition`). Stops early at a breakpoint and returns a table: `reason` (`limit`, `breakpoint`, `watchpoint`, `condition`, `basic_breakpoint`, `port`, `reset`, `nmi`, `software`), `pc`, `frames`, `cycles`, for breakpoints `id`, `address`, `access`, `value` and for TI-BASIC breakpoints `line` |
-| `calc:run{until_stable=true, frames=, stable_frames=}` | Runs until the screen has not changed for `stable_frames` frames (default 12), at most `frames` (default 3600). The table has `stable` |
-| `calc:screenshot(path)` | Saves the screen as a PNG |
-| `calc:screen_hash()` | A 16 digit hex hash of the screen pixels |
-| `calc:screen_text()` | The text on the screen as a list of lines, read from the OS fonts |
-| `calc:screen_matches(png, tolerance)` | Returns whether the screen matches and the fraction of differing pixels |
-| `calc:send(path)` | Sends every variable in a `.8x*` file, or a `.8ek` app, over the emulated USB link |
-| `calc:send_program(name, source)` | Tokenizes TI-BASIC source and sends it as a program |
-| `calc:launch(name)` | Starts a program from the home screen through the `prgm` menu |
-| `calc:usb_attach(device, path or options)` | Plugs a device into the USB port. The second argument is a path, or a table `{path = ..., aliases = {["192.168.84.1"] = "127.0.0.1"}}`: for `"ethernet"` and `"wifi"`, each alias sends what the calculator sends to the first address to the second address on this computer, so a test server can run on localhost while a program talks to a fixed address. `"ethernet"` is a CDC-ECM adapter (the calculator is USB host, as with lwIP-CE and usbdrvce) and `"wifi"` is the lwIP-CE ESP32 Wi-Fi bridge (the calculator is the USB device); both reach the network through a built-in NAT where DHCP gives 10.0.2.15, 10.0.2.2 is this computer and 10.0.2.3 answers DNS. With `bridge = "host:port"` they skip the NAT and exchange raw Ethernet frames as UDP datagrams with that address instead (an empty datagram announces the bridge's own port), so a test harness can connect the calculator to a TAP interface or inject and capture frames itself; `address = "192.168.84.2/24"`, `gateway` and `dns` make CEbox answer the calculator's DHCP requests with that lease. `"disk"` takes a raw disk image with an MBR partition, `"folder"` shows a folder as a FAT32 stick (saved back when the program closes the drive or on unplug), `"passthrough"` takes `"vid:pid"` or `"bus-port"` of a real device. Paths are inside the test folder. While something is plugged in, `send` is refused, as on hardware |
-| `calc:usb_detach()` | Unplugs it |
-| `calc:variables()` | The VAT as a list of tables: `name`, `type`, `archived`, `address`, `size`, and for reals `value` (a number) and `text` |
-| `calc:memory(address, length)` | Reads memory as a Lua string of bytes |
-| `calc:poke(address, bytes)` | Writes a string of bytes into memory |
-| `calc:registers()` | `a f af bc de hl ix iy sp spl sps pc i r mbase`, the alternate set (`hl_alternate`...), `adl madl halted ief1` and `flags` (`s z h pv n c`) |
-| `calc:set_register(name, value)` | Changes `a f af bc de hl ix iy sp spl sps mbase pc` |
-| `calc:breakpoint{address=, end_address=, read=, write=, execute=, condition=, log=, hit_target=}` | Adds a breakpoint or watchpoint over a range and returns its id. Execute is the default. Addresses are numbers, `"$D00000"` strings or loaded symbols. `condition` is an expression that must hold, `log` turns it into a logpoint that records a message instead of stopping, `hit_target` stops from that hit on. Expressions are described in [agents.md](agents.md#expressions) |
-| `calc:evaluate(expression)` | The value of an expression, for example `calc:evaluate("l[sp]")` |
-| `calc:log(keep)` | Logpoint messages as a list of `{breakpoint, pc, cycles, text}`, cleared unless `keep` is true. Failure traces include them too |
-| `calc:load_symbols(path)` | Loads `name equ value` symbols from an include file, returns how many |
-| `calc:remove_breakpoint(id)` | Removes it, returns whether it existed |
-| `calc:basic_breakpoint(program, line, enabled)` | Sets (or with `enabled` false removes) a TI-BASIC source breakpoint; lines start at 1 |
-| `calc:step(mode)` | Steps `"into"` (default), `"over"` or `"out"` and returns the stop table |
-| `calc:console()` | Returns the console output and error text |
-| `calc:snapshot()` / `calc:restore(snapshot)` | Saves and restores the whole machine in memory |
-| `calc:clone()` | A second, independent calculator in the same state |
-| `calc:save_state(path)` | Writes a state file that `cebox serve` can open with `state` |
-| `calc:cycles()`, `calc:frames()` | CPU cycles and frames since power on |
-| `calc:reset()` | Resets the calculator |
+## Making tests reliable
 
-Key names: `graph trace zoom window yequ 2nd mode del on sto ln log square recip math alpha 0 1 2 3 4 5 6 7 8 9 comma sin apps xton dot lparen cos prgm stat neg rparen tan vars enter add sub mul div power clear down left right up`. They are also in `cebox.keys`.
+- **Wait for state, not time.** `calc:run{until_stable = true}` returns as soon as the screen stops changing, and `calc:run{stop_when = "[flag] == 1"}` as soon as an [expression](reference/expressions.md) holds. Both report when it never happens instead of hanging.
+- **Bound everything.** `--timeout` limits each test's wall time (default 60 seconds) and `run` takes frame and cycle limits. A hung program fails one test instead of the whole run.
+- **Prefer text and variables to pixels.** `screen_text` and `expect_variable` survive cosmetic changes; reference screens catch everything, including what you did not mean to test. Use `tolerance` for screens with noise.
+- **Load symbols.** `calc:load_symbols("ti84pceg.inc")` or your program's own equates let breakpoints and expressions use names, which keeps tests working when code moves.
+- **Record values with logpoints.** `calc:breakpoint{address = "drawSprite", log = "x={a} y={l}"}` records values without stopping or changing timing. Read them with `calc:log()`; they are also in `trace.txt` when a test fails.
+- **Stop exactly where it goes wrong.** `calc:breakpoint{address = "drawSprite", condition = "a > 7"}` stops at the bad call, and `hit_target = 100` at the 100th.
 
-## Scripts and the `cebox` module
+## Networking in tests
 
-`cebox script FILE.lua` runs a script with the same API. `cebox.open{rom=, state=, boot=true, revision=}` returns a calculator: from a state file, from a ROM, or from the ROM given with `--rom`, `CEBOX_ROM` or `cebox.toml`. `revision` (`"pre-a"` or `"i"`) overrides the hardware revision the boot code suggests. `boot=false` returns the machine at power on. Inside tests `cebox.open{}` returns a fresh copy of the booted machine. `cebox.keys`, `cebox.version`, `cebox.frames_per_second` and `cebox.artifacts` (the artifacts folder, when there is one) are also available. `print` and `io.write` go to standard output in scripts and into the test report in tests.
+`calc:usb_attach("ethernet")` or `calc:usb_attach("wifi")` connects the calculator to the network through a built-in NAT that needs no root. 10.0.2.2 is your computer. To make a fixed address that your program uses reach a server on your computer, add an alias:
 
-## Failures and artifacts
+```lua
+calc:usb_attach("ethernet", {aliases = {["192.168.84.1"] = "127.0.0.1"}})
+```
 
-A failing or erroring test saves into `ARTIFACTS/<file>/<test>/`:
+`CEBOX_ALIASES` sets aliases for every `usb_attach("ethernet")` and `usb_attach("wifi")` in the run, as `GUEST=HOST` pairs separated by commas or spaces (`CEBOX_ALIASES="192.168.84.1=127.0.0.1"`). Aliases passed to `usb_attach` are applied after them and win for the same guest address. `cebox serve` and `cebox mcp` read it too. Everything else, including the UDP frame bridge, is in [Networking](reference/networking.md).
 
-| File | Contents |
-| --- | --- |
-| `screenshot.png` | The screen at the moment of the failure |
-| `state.cebox` | The whole machine. Open it with `{"command":"open","arguments":{"state":"..."}}` in `cebox serve` or `cebox.open{state=...}` to continue exactly where the test stopped |
-| `trace.txt` | The failure, registers, frame and cycle counts, call stack, stack words, the last 256 executed instructions, the instruction at PC, console output, logpoint messages and the test's printed output |
-| `actual.png`, `diff.png` | Written by `expect_screen` on a mismatch |
+## When a test fails
 
-Runs are deterministic: the same ROM, test and CEbox version always produce the same cycles, memory and screens, so a failure reproduces by running the test again.
+A failing or erroring test saves `screenshot.png`, `state.cebox` and `trace.txt` (registers, call stack, the last 256 instructions, console output, logpoint messages and the test's printed output) into `cebox-artifacts/<file>/<test>/`. Open `state.cebox` in the desktop app, a script or `cebox serve` to continue exactly where the test stopped. Details in [Running tests and reports](testing/reports.md#artifacts).
 
-## Reports
+## Scripts
 
-The JSON report has a `summary` (`total`, `passed`, `failed`, `errors`, `skipped`, `duration_ms`) and a `tests` list. Each test has `file`, `name`, `status` (`pass`, `fail`, `error`, `skipped`), `duration_ms`, `message`, `location` (`file:line`), `artifacts`, `frames`, `cycles` (emulated time the test used) and `output`. A failed assertion is `fail`; a Lua error, an emulator error or a timeout is `error`.
-
-The JUnit report has one `testsuite` per file and one `testcase` per test, with `failure`, `error`, `skipped` and `system-out` elements.
-
-## Sandbox
-
-Test files and scripts are untrusted. They run in a Lua 5.4 sandbox:
-
-- No `os.execute`, `os.exit`, `os.remove`, `os.rename`, `os.getenv`, `io.popen`, `package`, `debug` or `string.dump`. `os` keeps `clock`, `time`, `date` and `difftime`.
-- `io.open`, `dofile`, `loadfile`, `require` and every path given to the calculator only reach the script's folder and the artifacts folder. Symbolic links are resolved before the check.
-- `load` only accepts text chunks, never precompiled bytecode.
-- Lua memory is limited to 512 MiB, and at most 64 calculators and snapshots exist at once.
-- Each test, `setup` and file load has a wall time limit (`--timeout`). The limit is checked inside Lua code, inside long emulator runs, and again after `pcall`, so a script cannot catch the timeout and keep going.
+`cebox script FILE.lua` runs any Lua file against the emulator with the same calculator API, outside the test runner. Use it to explore a program before writing tests, or for one-off automation. See [Scripts](cli/script.md).
 
 ## Example: lwHTTP's HTTPTEST
 
