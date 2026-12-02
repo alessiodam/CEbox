@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "cebox"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cebox-core",
  "getrandom 0.4.3",
@@ -751,11 +751,11 @@ dependencies = [
 
 [[package]]
 name = "cebox-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "cebox-gui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cebox",
  "cebox-core",
@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "lockstep"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cebox-core",
 ]

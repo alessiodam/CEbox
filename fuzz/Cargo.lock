@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "cebox"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cebox-core",
  "getrandom",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "cebox-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "cebox-fuzz"
