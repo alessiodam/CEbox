@@ -21,6 +21,7 @@ pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
 pub const DNS: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 3);
 pub const GUEST: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 15);
 pub const GATEWAY_MAC: [u8; MAC_SIZE] = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+const NETMASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 const RESOLV_CONF: &str = "/etc/resolv.conf";
 const DNS_PORT: u16 = 53;
 const ICMP_ECHO_REQUEST: u8 = 8;
@@ -134,18 +135,12 @@ impl Nat {
             let addresses = dhcp::Addresses {
                 server: GATEWAY,
                 client: GUEST,
-                dns: DNS,
+                mask: NETMASK,
+                dns: Some(DNS),
+                ntp: Some(GATEWAY),
             };
-            if let Some(reply) = dhcp::reply(datagram.payload, &addresses) {
-                let client = dhcp::client_mac(&reply).unwrap_or(BROADCAST_MAC);
-                let packet = udp(
-                    (GATEWAY, dhcp::SERVER_PORT),
-                    (Ipv4Addr::BROADCAST, dhcp::CLIENT_PORT),
-                    &reply,
-                );
-                self.frames
-                    .push(ethernet(client, GATEWAY_MAC, ETHERTYPE_IPV4, &packet));
-            }
+            self.frames
+                .extend(dhcp::answer(datagram.payload, &addresses, GATEWAY_MAC));
             return;
         }
         let guest = (packet.source, datagram.source_port);

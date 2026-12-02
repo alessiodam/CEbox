@@ -7,7 +7,7 @@ use cebox_core::{
 use mlua::{AnyUserData, Lua, Table, UserData, UserDataMethods, Variadic};
 
 use crate::{
-    network::{Alias, Network, aliases_with_defaults, parse_alias},
+    network::{Link, Network, aliases_with_defaults, bridge, parse_alias},
     script::{
         debugging,
         environment::{environment, read_limited},
@@ -220,8 +220,7 @@ impl UserData for Calculator {
         methods.add_method_mut(
             "usb_attach",
             |lua, this, (kind, argument): (String, Option<mlua::Value>)| {
-                let (path, aliases) = attach_options(argument)?;
-                let aliases = aliases_with_defaults(aliases).map_err(failure)?;
+                let (path, link) = attach_options(argument)?;
                 let networked = match kind.as_str() {
                     "ethernet" => {
                         this.calc
@@ -268,7 +267,7 @@ impl UserData for Calculator {
                     .then(|| {
                         this.calc
                             .network_wire()
-                            .map(|wire| Network::start_with(wire, aliases))
+                            .map(|wire| Network::start_with(wire, link))
                     })
                     .flatten();
                 Ok(())
@@ -289,16 +288,31 @@ impl UserData for Calculator {
     }
 }
 
-fn attach_options(argument: Option<mlua::Value>) -> mlua::Result<(Option<String>, Vec<Alias>)> {
+fn attach_options(argument: Option<mlua::Value>) -> mlua::Result<(Option<String>, Link)> {
+    let nat = || -> mlua::Result<Link> {
+        Ok(Link::Nat(
+            aliases_with_defaults(Vec::new()).map_err(failure)?,
+        ))
+    };
     let table = match argument {
-        None | Some(mlua::Value::Nil) => return Ok((None, Vec::new())),
+        None | Some(mlua::Value::Nil) => return Ok((None, nat()?)),
         Some(mlua::Value::String(path)) => {
-            return Ok((Some(path.to_str()?.to_string()), Vec::new()));
+            return Ok((Some(path.to_str()?.to_string()), nat()?));
         }
         Some(mlua::Value::Table(table)) => table,
         Some(_) => return Err(failure("usb_attach takes a path or an options table")),
     };
     let path = table.get::<Option<String>>("path")?;
+    if let Some(peer) = table.get::<Option<String>>("bridge")? {
+        let options = bridge::parse_options(
+            &peer,
+            table.get::<Option<String>>("address")?.as_deref(),
+            table.get::<Option<String>>("gateway")?.as_deref(),
+            table.get::<Option<String>>("dns")?.as_deref(),
+        )
+        .map_err(failure)?;
+        return Ok((path, Link::Bridge(options)));
+    }
     let mut aliases = Vec::new();
     if let Some(map) = table.get::<Option<Table>>("aliases")? {
         for pair in map.pairs::<String, String>() {
@@ -306,7 +320,10 @@ fn attach_options(argument: Option<mlua::Value>) -> mlua::Result<(Option<String>
             aliases.push(parse_alias(&guest, &host).map_err(failure)?);
         }
     }
-    Ok((path, aliases))
+    Ok((
+        path,
+        Link::Nat(aliases_with_defaults(aliases).map_err(failure)?),
+    ))
 }
 
 pub fn module(lua: &Lua) -> mlua::Result<Table> {

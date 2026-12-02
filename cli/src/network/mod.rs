@@ -1,3 +1,4 @@
+pub mod bridge;
 pub mod dhcp;
 mod nat;
 pub mod ntp;
@@ -17,6 +18,8 @@ use std::{
 };
 
 use cebox_core::peripherals::{SharedWire, WIRE_LIMIT};
+
+use crate::network::bridge::{Bridge, BridgeOptions};
 
 pub use nat::{DNS, GATEWAY, GATEWAY_MAC, GUEST, Nat, system_dns};
 
@@ -69,26 +72,67 @@ pub fn random_bytes(bytes: &mut [u8]) -> bool {
     getrandom::fill(bytes).is_ok()
 }
 
+pub enum Link {
+    Nat(Vec<Alias>),
+    Bridge(BridgeOptions),
+}
+
+enum Backend {
+    Nat(Box<Nat>),
+    Bridge(Bridge),
+}
+
+impl Backend {
+    fn open(link: Link) -> Backend {
+        match link {
+            Link::Nat(aliases) => {
+                let mut nat = Nat::new(system_dns());
+                for (guest, host) in aliases {
+                    nat.alias(guest, host);
+                }
+                Backend::Nat(Box::new(nat))
+            }
+            Link::Bridge(options) => Backend::Bridge(Bridge::new(options)),
+        }
+    }
+
+    fn exchange(&mut self, outgoing: &[Vec<u8>]) -> Vec<Vec<u8>> {
+        match self {
+            Backend::Nat(nat) => {
+                for frame in outgoing {
+                    nat.handle(frame, Instant::now());
+                }
+                nat.poll(Instant::now());
+                nat.take_frames()
+            }
+            Backend::Bridge(bridge) => {
+                for frame in outgoing {
+                    bridge.handle(frame);
+                }
+                bridge.poll();
+                bridge.take_frames()
+            }
+        }
+    }
+}
+
 pub struct Network {
     stop: Arc<AtomicBool>,
 }
 
 impl Network {
     pub fn start(wire: SharedWire) -> Network {
-        Network::start_with(wire, Vec::new())
+        Network::start_with(wire, Link::Nat(Vec::new()))
     }
 
-    pub fn start_with(wire: SharedWire, aliases: Vec<Alias>) -> Network {
+    pub fn start_with(wire: SharedWire, link: Link) -> Network {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         if let Ok(mut wire) = wire.lock() {
             wire.capabilities = offload::CAPABILITIES;
         }
         thread::spawn(move || {
-            let mut nat = Nat::new(system_dns());
-            for (guest, host) in aliases {
-                nat.alias(guest, host);
-            }
+            let mut backend = Backend::open(link);
             while !stopping.load(Ordering::Relaxed) && Arc::strong_count(&wire) > 1 {
                 let (outgoing, requests): (Vec<Vec<u8>>, Vec<Vec<u8>>) = match wire.lock() {
                     Ok(mut wire) => (
@@ -107,11 +151,7 @@ impl Network {
                     };
                     wire.offload_replies.extend(replies);
                 }
-                for frame in &outgoing {
-                    nat.handle(frame, Instant::now());
-                }
-                nat.poll(Instant::now());
-                let incoming = nat.take_frames();
+                let incoming = backend.exchange(&outgoing);
                 if !incoming.is_empty() {
                     let Ok(mut wire) = wire.lock() else {
                         return;

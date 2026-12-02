@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use crate::network::packet::MAC_SIZE;
+use crate::network::packet::{BROADCAST_MAC, ETHERTYPE_IPV4, MAC_SIZE, ethernet, udp};
 
 pub const SERVER_PORT: u16 = 67;
 pub const CLIENT_PORT: u16 = 68;
@@ -30,12 +30,13 @@ const REQUEST: u8 = 3;
 const ACK: u8 = 5;
 const INFORM: u8 = 8;
 const LEASE_SECONDS: u32 = 86_400;
-const NETMASK: Ipv4Addr = Ipv4Addr::new(255, 255, 255, 0);
 
 pub struct Addresses {
     pub server: Ipv4Addr,
     pub client: Ipv4Addr,
-    pub dns: Ipv4Addr,
+    pub mask: Ipv4Addr,
+    pub dns: Option<Ipv4Addr>,
+    pub ntp: Option<Ipv4Addr>,
 }
 
 fn message_type(options: &[u8]) -> Option<u8> {
@@ -93,12 +94,31 @@ pub fn reply(request: &[u8], addresses: &Addresses) -> Option<Vec<u8>> {
     push_option(&mut reply, OPTION_TYPE, &[answer]);
     push_option(&mut reply, OPTION_SERVER, &addresses.server.octets());
     push_option(&mut reply, OPTION_LEASE, &LEASE_SECONDS.to_be_bytes());
-    push_option(&mut reply, OPTION_MASK, &NETMASK.octets());
+    push_option(&mut reply, OPTION_MASK, &addresses.mask.octets());
     push_option(&mut reply, OPTION_ROUTER, &addresses.server.octets());
-    push_option(&mut reply, OPTION_DNS, &addresses.dns.octets());
-    push_option(&mut reply, OPTION_NTP, &addresses.server.octets());
+    if let Some(dns) = addresses.dns {
+        push_option(&mut reply, OPTION_DNS, &dns.octets());
+    }
+    if let Some(ntp) = addresses.ntp {
+        push_option(&mut reply, OPTION_NTP, &ntp.octets());
+    }
     reply.push(OPTION_END);
     Some(reply)
+}
+
+pub fn answer(
+    request: &[u8],
+    addresses: &Addresses,
+    server_mac: [u8; MAC_SIZE],
+) -> Option<Vec<u8>> {
+    let reply = reply(request, addresses)?;
+    let client = client_mac(&reply).unwrap_or(BROADCAST_MAC);
+    let packet = udp(
+        (addresses.server, SERVER_PORT),
+        (Ipv4Addr::BROADCAST, CLIENT_PORT),
+        &reply,
+    );
+    Some(ethernet(client, server_mac, ETHERTYPE_IPV4, &packet))
 }
 
 #[cfg(test)]
@@ -120,7 +140,9 @@ mod tests {
         Addresses {
             server: Ipv4Addr::new(10, 0, 2, 2),
             client: Ipv4Addr::new(10, 0, 2, 15),
-            dns: Ipv4Addr::new(10, 0, 2, 3),
+            mask: Ipv4Addr::new(255, 255, 255, 0),
+            dns: Some(Ipv4Addr::new(10, 0, 2, 3)),
+            ntp: None,
         }
     }
 
