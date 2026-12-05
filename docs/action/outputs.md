@@ -117,7 +117,7 @@ File and test names are made safe for every file system: characters other than l
 
 ## Replaying a failure
 
-Runs are deterministic. The same ROM, test and CEbox version fail the same way on your machine.
+Cycle accounting is deterministic. If a test depends on unmapped-memory reads, bus-noise bytes come from the runner's operating-system CSPRNG and may differ on rerun.
 
 1. Download the artifact from the run page, or with the GitHub CLI:
 

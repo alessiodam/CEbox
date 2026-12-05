@@ -538,7 +538,7 @@ calc:screenshot(cebox.artifacts .. "/menu.png")
 
 `calc:screen_hash() -> string`
 
-A 16 digit upper case hex FNV-1a hash of the screen pixels. Equal screens give equal hashes, and runs are deterministic, so a hash is a compact screen check.
+A 16 digit upper case hex FNV-1a hash of the screen pixels. Equal screens give equal hashes. Runs that read unmapped memory may differ because bus noise comes from the host operating system CSPRNG.
 
 Returns the hash string.
 

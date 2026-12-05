@@ -141,4 +141,4 @@ Variables are named `NAME (type)`, for example `SAVE (appvar)`. Hidden system pr
 
 - `seconds` is at most 600. `wall_seconds` is checked once per emulated second, so a run can go a little past it.
 - Only `.8x*` variable files can be sent. Flash apps and OS files are not accepted here; send them first with [`send_file`](../protocol/tools.md#send_file).
-- Emulation is deterministic: the same ROM, state, files and keys give the same report every time. Host time (`wall_seconds`, `timed_out`) is the only exception.
+- Cycle accounting is deterministic. Unmapped-memory reads use the host operating system CSPRNG, so reports that depend on bus noise may differ. Host time (`wall_seconds`, `timed_out`) is also variable.

@@ -20,7 +20,6 @@ use crate::{
     watchdog::Watchdog,
 };
 
-const NOISE_SEED: [u8; 3] = [1, 2, 3];
 const PORT_PAGE: usize = 0x100;
 const FETCH_BUFFER_SIZE: usize = 16;
 const BATTERY_STATUS_AFTER_WAKE: u8 = !1;
@@ -108,7 +107,7 @@ impl Calc {
             instructions: 0,
             debug: Debugger::new(),
             cycles_before_resets: 0,
-            noise: Noise::new(NOISE_SEED),
+            noise: Noise::new(),
             fetch_buffer: [0; FETCH_BUFFER_SIZE],
             fetch_index: 0,
             phase: Phase::Events,
@@ -129,7 +128,8 @@ impl Calc {
         writer.u64(self.resets);
         writer.u64(self.frames);
         writer.u64(self.instructions);
-        writer.bytes(&self.noise.state());
+        // Keep the four-byte slot so existing state files remain readable.
+        writer.bytes(&[0; 4]);
         writer.bytes(&self.fetch_buffer);
         writer.u8(self.fetch_index);
         writer.bytes(&self.protected_ports);
@@ -170,9 +170,8 @@ impl Calc {
         calc.resets = reader.u64()?;
         calc.frames = reader.u64()?;
         calc.instructions = reader.u64()?;
-        let mut noise = [0u8; 4];
-        reader.bytes_into(&mut noise, "noise")?;
-        calc.noise = Noise::restore(noise);
+        let mut noise_placeholder = [0u8; 4];
+        reader.bytes_into(&mut noise_placeholder, "noise")?;
         reader.bytes_into(&mut calc.fetch_buffer, "fetch buffer")?;
         calc.fetch_index = reader.u8()? & (FETCH_BUFFER_SIZE as u8 - 1);
         reader.bytes_into(&mut calc.protected_ports, "protected ports")?;

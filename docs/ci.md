@@ -1,6 +1,6 @@
 # Running CEbox in CI
 
-`cebox test` is made for CI: it needs no display, every run is deterministic, results come out as JUnit XML and JSON, and every failure leaves files that replay it exactly.
+`cebox test` is made for CI: it needs no display, cycle accounting is deterministic, results come out as JUnit XML and JSON, and every failure leaves files to inspect and resume it. Programs that read unmapped memory receive bus-noise bytes from the host operating system CSPRNG, so results that depend on those bytes may vary between runs.
 
 On GitHub Actions, the [CEbox GitHub Action](action/index.md) ([alessiodam/CEbox-action](https://github.com/alessiodam/CEbox-action)) does all of this for you: it installs CEbox (a release download with a checksum check, or a build from source), takes the ROM from a path or a URL (decrypting it when it is gpg encrypted) and wipes it afterwards, runs `cebox test`, writes a job summary and annotations on failing lines, and uploads the failure artifacts. This page shows the same steps by hand, for GitHub without the action, GitLab, Jenkins and any other system.
 
@@ -123,7 +123,7 @@ Tests that use the built-in NAT need no root and no network setup on the runner.
 - **Use conditions instead of manual loops.** `calc:breakpoint{address = "drawSprite", condition = "a > 7"}` stops exactly at the bad call. `hit_target` reaches the Nth call without scripting.
 - **Load symbols.** `calc:load_symbols("ti84pceg.inc")` or your program's own equates make addresses and expressions readable and robust when code moves.
 - **Compare screens with references.** `expect_screen(calc):to_match("done.png")` writes `actual.png` and `diff.png` on a mismatch, so you can see the difference from the CI artifacts.
-- **Pin the ROM and the CEbox version.** The same ROM and CEbox version give the same cycles and screens; a different OS version can change screens and timing.
+- **Pin the ROM and the CEbox version.** The same ROM and CEbox version give the same cycle accounting; bus-noise bytes come from the host operating system CSPRNG.
 - **Run in parallel.** Test files, and the tests inside a file when threads are left over, run on all CPU threads by default (`--jobs`). Each test gets a fresh booted machine, so tests never leak state into each other.
 
 ## Replaying a failure
@@ -134,7 +134,7 @@ Each failing test saves `screenshot.png`, `state.cebox` and `trace.txt` in `cebo
 - open `state.cebox` in the desktop app (`cebox-gui state.cebox`) to continue in the debugger from the exact moment of the failure,
 - or hand it to an agent: `{"command":"open","arguments":{"state":"state.cebox"}}` in `cebox serve` or `cebox mcp`.
 
-Because runs are deterministic, running the same test again with the same ROM and CEbox version fails the same way.
+Rerunning with the same ROM and CEbox version reproduces cycle accounting. A failure that depends on bus-noise bytes may not repeat identically.
 
 ## AI agents in CI
 

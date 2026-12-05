@@ -10,7 +10,7 @@ use std::{
 };
 
 use cebox::{
-    network::{self, Network},
+    network::Network,
     passthrough::Passthrough,
     storage,
 };
@@ -30,7 +30,6 @@ use crate::{
 };
 
 const STATISTICS_INTERVAL: Duration = Duration::from_millis(500);
-const RESEED_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_LAG_FRAMES: u32 = 4;
 const MINIMUM_HOLD_FRAMES: u64 = 3;
 const PAUSED_POLL: Duration = Duration::from_millis(10);
@@ -401,7 +400,6 @@ fn run(shared: &Shared) {
     let mut last_refresh = Instant::now();
     let mut window_start = Instant::now();
     let mut window_frames = 0u32;
-    let mut last_reseed: Option<Instant> = None;
     loop {
         let (running, target_percent) = {
             let Ok(mut guard) = shared.machine.lock() else {
@@ -410,13 +408,6 @@ fn run(shared: &Shared) {
             let machine = &mut *guard;
             if machine.quit {
                 return;
-            }
-            if last_reseed.is_none_or(|at| at.elapsed() >= RESEED_INTERVAL) {
-                let mut seed = [0; 3];
-                if network::random_bytes(&mut seed) {
-                    machine.calc.reseed_noise(seed);
-                }
-                last_reseed = Some(Instant::now());
             }
             if machine.running {
                 machine.release_expired_keys();

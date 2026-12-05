@@ -1,6 +1,6 @@
 # Architecture
 
-CEbox is a Cargo workspace with three product crates. `cebox-core` is the emulator, a library with no dependencies and no I/O. `cebox` (the `cli` folder) turns it into a command line, a protocol server, a test runner and a network stack. `cebox-gui` puts a desktop app on top of both.
+CEbox is a Cargo workspace with three product crates. `cebox-core` is the emulator library; it uses the operating system CSPRNG for emulated bus noise. `cebox` (the `cli` folder) turns it into a command line, a protocol server, a test runner and a network stack. `cebox-gui` puts a desktop app on top of both.
 
 ```mermaid
 flowchart TD
@@ -16,8 +16,8 @@ flowchart TD
 
 ## Principles
 
-- **Headless first.** `core` has no dependencies, no I/O, no threads and no `unsafe`. The desktop app, the command line and the MCP server are front ends over one API.
-- **Deterministic.** The same ROM, state and inputs give the same cycles, memory and screen. Anything nondeterministic (host sockets, host time, OS randomness) lives outside `core`.
+- **Headless first.** `core` has no threads and no `unsafe`. The desktop app, the command line and the MCP server are front ends over one API.
+- **One noise source.** Bus noise comes directly from the operating system CSPRNG in `core`, so GUI and headless runs behave the same. A run that reads bus noise is not byte-for-byte deterministic; its cycle accounting remains deterministic.
 - **One command registry.** `cebox serve` (JSON lines) and `cebox mcp` share the same commands, and the test runner and Lua scripts use the same calculator API.
 - **Hostile input never panics.** Every parser checks its input and returns an error.
 
@@ -103,7 +103,7 @@ The `cli` crate is both the `cebox` binary and a library that `gui` and `fuzz` u
 | `storage` | Mass storage backends: a disk image file, or a host folder shown as a FAT32 volume |
 | `passthrough` | Handing a real USB device to the calculator through `nusb` |
 
-The network stack runs on its own thread. It drains frames the calculator sent from the `Wire`, answers them, and puts replies back, so the emulation thread never waits on a socket and `core` stays deterministic.
+The network stack runs on its own thread. It drains frames the calculator sent from the `Wire`, answers them, and puts replies back, so the emulation thread never waits on a socket.
 
 ## cebox-gui
 

@@ -39,7 +39,7 @@ All numbers are little endian.
 | --- | --- | --- |
 | 0 | 8 | Magic `CEBOXST` followed by the byte `0x01` |
 | 8 | 4 | Format version, currently `6` |
-| 12 | | The machine: revision, run phase, counters (resets, frames, instructions), bus noise state, fetch buffer, port pages, RAM, then the CPU, scheduler, flash chip, flash controller, control ports, timers, RTC, keypad, LCD, SHA-256, watchdog, backlight, SPI, panel, UART and USB in that order |
+| 12 | | The machine: revision, run phase, counters (resets, frames, instructions), reserved bus-noise field, fetch buffer, port pages, RAM, then the CPU, scheduler, flash chip, flash controller, control ports, timers, RTC, keypad, LCD, SHA-256, watchdog, backlight, SPI, panel, UART and USB in that order |
 
 Byte blocks such as RAM and the flash image are stored as a 64 bit length followed by the bytes. The internal layout after the header changes between format versions and is not a stable interface.
 

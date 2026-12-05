@@ -51,11 +51,10 @@ The parsers of untrusted input (ROMs, states, variable files and more) are [fuzz
 
 ## Determinism
 
-The same ROM, state and inputs give the same cycles, memory and screen every time.
+The same ROM, state and inputs give the same cycle counts. Reads that reach bus noise are intentionally nondeterministic: CEbox fills them directly from the host operating system's CSPRNG. This is the same in the desktop app, command line, test runner, MCP server and lockstep tool. A saved state does not capture future operating-system randomness.
 
-- Reads of unmapped memory return bus noise, which some programs use as a random source (for example the RAM hole at `D65800` that CE random number generators sample). The noise generator has a fixed seed.
-- The command line, Lua tests, MCP and the lockstep tool keep that fixed seed, so runs repeat exactly and a failing test fails the same way again.
-- The desktop app mixes in randomness from the operating system at start and every second, because real bus noise does not repeat.
+- Reads of unmapped memory return fresh bytes from the operating system's CSPRNG. Programs can use this as a random source (for example the RAM hole at `D65800` that CE random number generators sample).
+- Every front end uses the same source. If a test's result depends on bus-noise values, that test may not reproduce byte-for-byte on rerun.
 - Host time is only used when you ask for it: real time throttling, or setting the clock.
 
 ## Status

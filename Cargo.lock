@@ -752,6 +752,9 @@ dependencies = [
 [[package]]
 name = "cebox-core"
 version = "0.3.0"
+dependencies = [
+ "getrandom 0.4.3",
+]
 
 [[package]]
 name = "cebox-gui"
