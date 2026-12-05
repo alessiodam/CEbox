@@ -538,7 +538,7 @@ calc:screenshot(cebox.artifacts .. "/menu.png")
 
 `calc:screen_hash() -> string`
 
-A 16 digit upper case hex FNV-1a hash of the screen pixels. Equal screens give equal hashes, and runs are deterministic, so a hash is a compact screen check.
+A 16 digit upper case hex FNV-1a hash of the screen pixels. Equal screens give equal hashes. Reuse the calculator's SRAM seed to reproduce screen hashes for programs that read unmapped memory.
 
 Returns the hash string.
 

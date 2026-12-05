@@ -1,7 +1,7 @@
 use std::fmt;
 
 const MAGIC: &[u8; 8] = b"CEBOXST\x01";
-const FORMAT_VERSION: u32 = 6;
+const FORMAT_VERSION: u32 = 7;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StateError {

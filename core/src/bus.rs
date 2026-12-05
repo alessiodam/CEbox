@@ -1,3 +1,7 @@
+use rand_chacha::ChaCha20Rng;
+use rand_core::{RngCore, SeedableRng};
+use sha2::{Digest, Sha256};
+
 use crate::{
     calc::Calc, control::ControlEffect, cpu::mask_mode, debug::Access, watchdog::WatchdogEffect,
 };
@@ -5,6 +9,9 @@ use crate::{
 pub const RAM_SIZE: usize = 0x6_5800;
 pub const VRAM_OFFSET: usize = 0x4_0000;
 pub const VRAM_SIZE: usize = 320 * 240 * 2;
+pub const SRAM_SEED_BYTES: usize = 124;
+pub type SramSeed = [u8; SRAM_SEED_BYTES];
+const NOISE_STATE_BYTES: usize = SRAM_SEED_BYTES + 16;
 
 const ADDRESS_MASK: u32 = 0xFF_FFFF;
 const RAM_ADDRESS_MASK: u32 = 0x7_FFFF;
@@ -27,54 +34,53 @@ const FLASH_UNLOCK_SEQUENCE: [u8; 17] = [
     0x57,
 ];
 const FLASH_UNLOCK_FETCH_BIT: u8 = 1 << 3;
-const NOISE_COUNTER_START: u8 = 1;
 const DEBUG_CONSOLE_START: u32 = 0xFB_0000;
 
 #[derive(Clone, Debug)]
 pub struct Noise {
-    a: u8,
-    b: u8,
-    c: u8,
-    x: u8,
+    seed: SramSeed,
+    rng: ChaCha20Rng,
 }
 
 impl Noise {
-    pub fn new(seed: [u8; 3]) -> Noise {
-        let mut noise = Noise {
-            a: seed[0],
-            b: seed[1],
-            c: seed[2],
-            x: NOISE_COUNTER_START,
-        };
-        noise.next();
-        noise
-    }
-
-    pub fn reseed(&mut self, seed: [u8; 3]) {
-        self.a ^= seed[0];
-        self.b ^= seed[1];
-        self.c ^= seed[2];
-    }
-
-    pub fn state(&self) -> [u8; 4] {
-        [self.a, self.b, self.c, self.x]
-    }
-
-    pub fn restore(state: [u8; 4]) -> Noise {
+    pub fn new(seed: SramSeed) -> Noise {
+        let key: [u8; 32] = Sha256::digest(seed).into();
         Noise {
-            a: state[0],
-            b: state[1],
-            c: state[2],
-            x: state[3],
+            seed,
+            rng: ChaCha20Rng::from_seed(key),
         }
     }
 
     pub fn next(&mut self) -> u8 {
-        self.x = self.x.wrapping_add(1);
-        self.a ^= self.c ^ self.x;
-        self.b = self.b.wrapping_add(self.a);
-        self.c = self.c.wrapping_add(self.b >> 1) ^ self.a;
-        self.c
+        let mut byte = [0];
+        self.rng.fill_bytes(&mut byte);
+        byte[0]
+    }
+
+    pub fn fill(&mut self, bytes: &mut [u8]) {
+        self.rng.fill_bytes(bytes);
+    }
+
+    pub fn seed(&self) -> SramSeed {
+        self.seed
+    }
+
+    pub fn state(&self) -> [u8; NOISE_STATE_BYTES] {
+        let mut state = [0; NOISE_STATE_BYTES];
+        state[..SRAM_SEED_BYTES].copy_from_slice(&self.seed);
+        state[SRAM_SEED_BYTES..].copy_from_slice(&self.rng.get_word_pos().to_le_bytes());
+        state
+    }
+
+    pub fn restore(state: [u8; NOISE_STATE_BYTES]) -> Noise {
+        let mut seed = [0; SRAM_SEED_BYTES];
+        seed.copy_from_slice(&state[..SRAM_SEED_BYTES]);
+        let mut noise = Noise::new(seed);
+        let mut position_bytes = [0; 16];
+        position_bytes.copy_from_slice(&state[SRAM_SEED_BYTES..]);
+        let position = u128::from_le_bytes(position_bytes);
+        noise.rng.set_word_pos(position);
+        noise
     }
 }
 
@@ -88,10 +94,6 @@ fn mmio_port(address: u32) -> Option<u16> {
 impl Calc {
     pub(crate) fn noise(&mut self) -> u8 {
         self.noise.next()
-    }
-
-    pub fn reseed_noise(&mut self, seed: [u8; 3]) {
-        self.noise.reseed(seed);
     }
 
     pub(crate) fn unprivileged_code(&self) -> bool {
@@ -354,10 +356,8 @@ impl Calc {
             ControlEffect::CpuRate(rate) => self.schedule.set_cpu_rate(rate),
             ControlEffect::PanelReset => self.panel.hardware_reset(&mut self.schedule),
             ControlEffect::LcdDisable => {
-                for index in VRAM_OFFSET..VRAM_OFFSET + VRAM_SIZE {
-                    let value = self.noise();
-                    self.ram[index] = value;
-                }
+                self.noise
+                    .fill(&mut self.ram[VRAM_OFFSET..VRAM_OFFSET + VRAM_SIZE]);
             }
         }
     }
@@ -374,16 +374,6 @@ impl Calc {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reseeding_changes_the_noise_and_no_seed_keeps_it_reproducible() {
-        let sample = |noise: &mut Noise| (0..64).map(|_| noise.next()).collect::<Vec<u8>>();
-        let first = sample(&mut Noise::new([1, 2, 3]));
-        assert_eq!(first, sample(&mut Noise::new([1, 2, 3])));
-        let mut reseeded = Noise::new([1, 2, 3]);
-        reseeded.reseed([0x5A, 0xC3, 0x99]);
-        assert_ne!(first, sample(&mut reseeded));
-    }
 
     #[test]
     fn mmio_addresses_map_to_port_ranges() {

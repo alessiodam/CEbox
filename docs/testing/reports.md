@@ -225,7 +225,7 @@ Sharding splits files, not tests, so spread slow tests across several files. A s
 
 ## Replaying a failure
 
-Runs are deterministic: the same ROM, test and CEbox version always give the same cycles, memory and screens. A failure therefore reproduces by running the test again, and the saved state lets you start right where it stopped:
+Cycle accounting is deterministic. The saved machine state preserves its SRAM seed and current generator state, so a failure can be inspected and continued reproducibly. Artifacts include:
 
 - Read `trace.txt` for the registers, the call stack, the last 256 instructions, console output and logpoint messages.
 - Open `state.cebox` in the desktop app (`cebox-gui state.cebox`) and continue in the debugger.

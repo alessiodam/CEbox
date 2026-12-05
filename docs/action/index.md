@@ -121,7 +121,7 @@ The examples use `alessiodam/CEbox-action@v0`. When your policy requires a fixed
 
 The action pins its own dependencies (`actions/cache` and `actions/upload-artifact`) to commit SHAs.
 
-CEbox itself is versioned separately through the `version` input. `latest` follows the newest CEbox release. For reproducible runs, set `version` to a release tag. Runs are deterministic, so the same ROM, tests and CEbox version give the same result every time.
+CEbox itself is versioned separately through the `version` input. `latest` follows the newest CEbox release. Pin a release tag and set `CEBOX_SRAM_SEED` in the step environment to reproduce tests that depend on unmapped-memory bus noise.
 
 ## Next steps
 

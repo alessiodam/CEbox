@@ -114,7 +114,7 @@ Log messages put expressions in braces: `"hl={hl:x} a={a} hit {hits}"` (`:x` for
 - Keys are paced on purpose. TI-OS scans the keypad from a timer interrupt and debounces, so a key held for less than a scan, or pressed again before the OS released it, is lost. `press` waits until the OS is idle (the CPU halted in its key loop for two frames), holds each key 4 frames and leaves 4 frames between keys. Raise `hold_frames` and `gap_frames` for slow screens; use `key` with `down` for full manual control.
 - The settle wait after `press` treats a screen that only toggles between two images (a blinking cursor) as settled.
 - `screen_text` reads the OS fonts only. MathPrint layouts, graphs and custom fonts need `screenshot`. See [Reading the screen as text](protocol/screen-text.md).
-- Everything is deterministic: the same ROM, state and inputs give the same cycles and screens. Snapshots are the cheapest way to retry from a known point.
+- Cycle accounting is deterministic. Bus-noise reads use a per-calculator seeded generator; status reports the seed so a run can be repeated. Snapshots preserve the seed and current generator state.
 - When a run stops early, the result names the reason (`breakpoint`, `watchpoint`, `condition`, `basic_breakpoint`, `reset`, `nmi`, ...). `history` then shows how the CPU got there.
 - A failing test's `state.cebox` opens with `open` and `state`, so you can debug the exact moment a test failed.
 

@@ -70,10 +70,6 @@ pub fn aliases_with_defaults(aliases: Vec<Alias>) -> Result<Vec<Alias>, String> 
     Ok(all)
 }
 
-pub fn random_bytes(bytes: &mut [u8]) -> bool {
-    getrandom::fill(bytes).is_ok()
-}
-
 pub enum Link {
     Nat(Vec<Alias>),
     Bridge(BridgeOptions),
