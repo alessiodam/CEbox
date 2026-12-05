@@ -9,11 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cebox::{
-    network::Network,
-    passthrough::Passthrough,
-    storage,
-};
+use cebox::{network::Network, passthrough::Passthrough, storage};
 use cebox_core::{
     Calc, LCD_HEIGHT, LCD_PIXELS, LCD_WIDTH, LinkStatus,
     debug::{RunLimit, StopReason},

@@ -7,3 +7,6 @@ publish.workspace = true
 
 [dependencies]
 getrandom = { version = "=0.4.3", default-features = false }
+rand_chacha = { version = "=0.9.0", default-features = false }
+rand_core = { version = "=0.9.5", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }

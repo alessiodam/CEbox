@@ -1,6 +1,6 @@
 # Architecture
 
-CEbox is a Cargo workspace with three product crates. `cebox-core` is the emulator library; it uses the operating system CSPRNG for emulated bus noise. `cebox` (the `cli` folder) turns it into a command line, a protocol server, a test runner and a network stack. `cebox-gui` puts a desktop app on top of both.
+CEbox is a Cargo workspace with three product crates. `cebox-core` is the emulator library; it uses an OS-CSPRNG-generated SRAM seed for emulated bus noise unless a user supplies one. `cebox` (the `cli` folder) turns it into a command line, a protocol server, a test runner and a network stack. `cebox-gui` puts a desktop app on top of both.
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
 ## Principles
 
 - **Headless first.** `core` has no threads and no `unsafe`. The desktop app, the command line and the MCP server are front ends over one API.
-- **One noise source.** Bus noise comes directly from the operating system CSPRNG in `core`, so GUI and headless runs behave the same. A run that reads bus noise is not byte-for-byte deterministic; its cycle accounting remains deterministic.
+- **One noise source.** GUI and headless runs use the same seeded bus-noise generator. The seed comes from the OS CSPRNG by default or from an explicit user value when reproducibility is needed.
 - **One command registry.** `cebox serve` (JSON lines) and `cebox mcp` share the same commands, and the test runner and Lua scripts use the same calculator API.
 - **Hostile input never panics.** Every parser checks its input and returns an error.
 

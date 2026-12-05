@@ -28,7 +28,7 @@ tools/lockstep/run.sh ROM [COUNT]
 
 `COUNT` is the number of instructions to compare, 20000000 by default.
 
-CEbox reads bus noise directly from the host operating system CSPRNG. CEmu uses the harness's fixed seed, so a lockstep run that reads unmapped memory can diverge on the noise value; use lockstep to compare paths that do not depend on bus-noise contents.
+CEbox uses a ChaCha20 bus-noise stream seeded from 124 bytes. CEmu's legacy bus-noise generator does not share that stream, so lockstep runs that read unmapped memory can diverge even when CEbox uses a fixed seed.
 
 ```sh
 CEMU_CORE=~/src/CEmu/core tools/lockstep/run.sh rom.rom 50000000

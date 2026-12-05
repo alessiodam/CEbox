@@ -1,3 +1,7 @@
+use rand_chacha::ChaCha20Rng;
+use rand_core::{RngCore, SeedableRng};
+use sha2::{Digest, Sha256};
+
 use crate::{
     calc::Calc, control::ControlEffect, cpu::mask_mode, debug::Access, watchdog::WatchdogEffect,
 };
@@ -5,6 +9,9 @@ use crate::{
 pub const RAM_SIZE: usize = 0x6_5800;
 pub const VRAM_OFFSET: usize = 0x4_0000;
 pub const VRAM_SIZE: usize = 320 * 240 * 2;
+pub const SRAM_SEED_BYTES: usize = 124;
+pub type SramSeed = [u8; SRAM_SEED_BYTES];
+const NOISE_STATE_BYTES: usize = SRAM_SEED_BYTES + 16;
 
 const ADDRESS_MASK: u32 = 0xFF_FFFF;
 const RAM_ADDRESS_MASK: u32 = 0x7_FFFF;
@@ -29,24 +36,51 @@ const FLASH_UNLOCK_SEQUENCE: [u8; 17] = [
 const FLASH_UNLOCK_FETCH_BIT: u8 = 1 << 3;
 const DEBUG_CONSOLE_START: u32 = 0xFB_0000;
 
-#[derive(Clone, Debug, Default)]
-pub struct Noise;
+#[derive(Clone, Debug)]
+pub struct Noise {
+    seed: SramSeed,
+    rng: ChaCha20Rng,
+}
 
 impl Noise {
-    pub fn new() -> Noise {
-        Noise
+    pub fn new(seed: SramSeed) -> Noise {
+        let key: [u8; 32] = Sha256::digest(seed).into();
+        Noise {
+            seed,
+            rng: ChaCha20Rng::from_seed(key),
+        }
     }
 
     pub fn next(&mut self) -> u8 {
         let mut byte = [0];
-        // Bus noise can be sampled by guest crypto, so draw bytes directly
-        // from the OS CSPRNG instead of expanding a small, guessable state.
-        getrandom::fill(&mut byte).expect("the operating system CSPRNG is unavailable");
+        self.rng.fill_bytes(&mut byte);
         byte[0]
     }
 
     pub fn fill(&mut self, bytes: &mut [u8]) {
-        getrandom::fill(bytes).expect("the operating system CSPRNG is unavailable");
+        self.rng.fill_bytes(bytes);
+    }
+
+    pub fn seed(&self) -> SramSeed {
+        self.seed
+    }
+
+    pub fn state(&self) -> [u8; NOISE_STATE_BYTES] {
+        let mut state = [0; NOISE_STATE_BYTES];
+        state[..SRAM_SEED_BYTES].copy_from_slice(&self.seed);
+        state[SRAM_SEED_BYTES..].copy_from_slice(&self.rng.get_word_pos().to_le_bytes());
+        state
+    }
+
+    pub fn restore(state: [u8; NOISE_STATE_BYTES]) -> Noise {
+        let mut seed = [0; SRAM_SEED_BYTES];
+        seed.copy_from_slice(&state[..SRAM_SEED_BYTES]);
+        let mut noise = Noise::new(seed);
+        let mut position_bytes = [0; 16];
+        position_bytes.copy_from_slice(&state[SRAM_SEED_BYTES..]);
+        let position = u128::from_le_bytes(position_bytes);
+        noise.rng.set_word_pos(position);
+        noise
     }
 }
 

@@ -38,8 +38,8 @@ All numbers are little endian.
 | Offset | Size | Content |
 | --- | --- | --- |
 | 0 | 8 | Magic `CEBOXST` followed by the byte `0x01` |
-| 8 | 4 | Format version, currently `6` |
-| 12 | | The machine: revision, run phase, counters (resets, frames, instructions), reserved bus-noise field, fetch buffer, port pages, RAM, then the CPU, scheduler, flash chip, flash controller, control ports, timers, RTC, keypad, LCD, SHA-256, watchdog, backlight, SPI, panel, UART and USB in that order |
+| 8 | 4 | Format version, currently `7` |
+| 12 | | The machine: revision, run phase, counters (resets, frames, instructions), SRAM seed and generator state, fetch buffer, port pages, RAM, then the CPU, scheduler, flash chip, flash controller, control ports, timers, RTC, keypad, LCD, SHA-256, watchdog, backlight, SPI, panel, UART and USB in that order |
 
 Byte blocks such as RAM and the flash image are stored as a 64 bit length followed by the bytes. The internal layout after the header changes between format versions and is not a stable interface.
 
@@ -48,7 +48,7 @@ Byte blocks such as RAM and the flash image are stored as a 64 bit length follow
 The format version must match the one this CEbox reads exactly. A state from another format version is refused with:
 
 ```text
-the state uses format version 5, but this CEbox reads version 6
+the state uses format version 6, but this CEbox reads version 7
 ```
 
 Keep the CEbox version that wrote a state if you need to open it later. A failing test's `state.cebox` replays with the same CEbox version that ran the test.
@@ -60,7 +60,7 @@ Loading a state checks:
 | Check | Error |
 | --- | --- |
 | The magic is present | `the file is not a CEbox state` |
-| The format version matches | `the state uses format version N, but this CEbox reads version 6` |
+| The format version matches | `the state uses format version N, but this CEbox reads version 7` |
 | Every field is present | `the state file ends too early` |
 | Each block has exactly its expected length (RAM, flash, ports) | `the state has an invalid <block>` |
 | Flags are 0 or 1, choices such as the revision are in range | `the state has an invalid <field>` |

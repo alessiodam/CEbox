@@ -3,9 +3,9 @@
 `cebox test` runs tests for TI-84 Plus CE programs. Tests are Lua files. It is built for CE C and assembly developers, TI-BASIC developers, AI agents and the CEagle scanner:
 
 - Tests are plain files next to your code.
-- Cycle accounting is deterministic. Tests that read unmapped memory can receive different bus-noise bytes from the host operating system CSPRNG on each run.
+- Cycle accounting is deterministic. Set `CEBOX_SRAM_SEED=<248 hex digits>` to give all newly opened calculators a fixed bus-noise seed; omit it to get a 124-byte OS-CSPRNG seed.
 - Results come out as text, JSON or JUnit XML.
-- Every failure leaves behind the files needed to inspect and resume the machine state; future bus-noise bytes come from the host CSPRNG.
+- Every failure leaves behind the files needed to inspect and resume the machine state, including its SRAM seed and generator state.
 - No display is needed, so it runs anywhere, including CI.
 
 This page is the guide. The [Test API](testing/api.md) lists every function, [Running tests and reports](testing/reports.md) covers every option and output, and [CI](ci.md) shows how to run it in a pipeline.

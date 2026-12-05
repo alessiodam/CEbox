@@ -355,6 +355,10 @@ impl Focusable for SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<SettingsView>) -> impl IntoElement {
         let settings = cx.global::<Settings>().clone();
+        let sram_seed = self
+            .emulator
+            .with(|machine| machine.calc.sram_seed_hex())
+            .unwrap_or_else(|| "unavailable".to_string());
         div()
             .id("settings")
             .track_focus(&self.focus)
@@ -368,6 +372,13 @@ impl Render for SettingsView {
             .child(self.ghosting(&settings, cx))
             .child(self.speed(&settings, cx))
             .child(self.rom(&settings, cx))
+            .child(
+                card("SRAM noise seed")
+                    .child(div().text_color(rgb(COLOR_TEXT)).child(sram_seed.clone()))
+                    .child(hint(format!(
+                        "Reuse with --sram-seed={sram_seed} when opening a ROM"
+                    ))),
+            )
             .child(self.session(&settings, cx))
             .child(self.revision(&settings, cx))
             .child(self.images(cx))

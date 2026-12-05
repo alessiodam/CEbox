@@ -225,7 +225,7 @@ Sharding splits files, not tests, so spread slow tests across several files. A s
 
 ## Replaying a failure
 
-Cycle accounting is deterministic, but unmapped-memory reads return fresh bytes from the host operating system CSPRNG. A failure's machine state can be restored for inspection; future bus-noise reads are fresh. Artifacts include:
+Cycle accounting is deterministic. The saved machine state preserves its SRAM seed and current generator state, so a failure can be inspected and continued reproducibly. Artifacts include:
 
 - Read `trace.txt` for the registers, the call stack, the last 256 instructions, console output and logpoint messages.
 - Open `state.cebox` in the desktop app (`cebox-gui state.cebox`) and continue in the debugger.

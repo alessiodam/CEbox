@@ -74,14 +74,20 @@ fn is_state(path: &Path) -> bool {
         .is_some_and(|extension| extension == STATE_EXTENSION)
 }
 
-fn load(path: &Path) -> Result<Calc, String> {
+fn load(path: &Path, sram_seed: Option<&str>) -> Result<Calc, String> {
     let image =
         fs::read(path).map_err(|error| format!("failed to read {}: {error}", path.display()))?;
     if is_state(path) {
+        if sram_seed.is_some() {
+            return Err(
+                "--sram-seed applies when opening a ROM; saved states already contain their seed"
+                    .to_string(),
+            );
+        }
         return Calc::load_state(&image)
             .map_err(|error| format!("failed to load {}: {error}", path.display()));
     }
-    Calc::with_revision(&image, Settings::load().revision)
+    Calc::with_revision_and_sram_seed(&image, Settings::load().revision, sram_seed)
         .map_err(|error| format!("failed to load {}: {error}", path.display()))
 }
 
@@ -139,7 +145,7 @@ fn startup_layout(debugger: bool, panel: Option<Panel>) -> Layout {
     layout
 }
 
-fn choose_rom(layout: Layout, cx: &mut App) {
+fn choose_rom(layout: Layout, sram_seed: Option<String>, cx: &mut App) {
     let prompt = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,
@@ -152,7 +158,7 @@ fn choose_rom(layout: Layout, cx: &mut App) {
             cx.update(|cx| cx.quit());
             return;
         };
-        cx.update(|cx| match load(&path) {
+        cx.update(|cx| match load(&path, sram_seed.as_deref()) {
             Ok(calc) => {
                 if is_state(&path) {
                     recent::add(&path);
@@ -174,26 +180,33 @@ fn main() -> ExitCode {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     let debugger = arguments.iter().any(|argument| argument == "--debugger");
     let fresh = arguments.iter().any(|argument| argument == "--fresh");
+    let sram_seed = arguments
+        .iter()
+        .filter_map(|argument| argument.to_str()?.strip_prefix("--sram-seed="))
+        .next()
+        .map(str::to_string);
     let panel = arguments
         .iter()
         .filter_map(|argument| argument.to_str()?.strip_prefix("--panel="))
         .find_map(Panel::from_name);
     let layout = startup_layout(debugger, panel);
     let requested = arguments
+        .clone()
         .into_iter()
         .find(|argument| !argument.to_string_lossy().starts_with("--"))
         .map(PathBuf::from);
-    let restored = (requested.is_none() && !fresh && Settings::load().restore)
-        .then(session::saved)
-        .flatten()
-        .and_then(|path| match load(&path) {
-            Ok(calc) => Some((calc, SESSION_TITLE.to_string())),
-            Err(message) => {
-                eprintln!("{message}, starting from the ROM instead");
-                None
-            }
-        });
-    let initial = restored.or_else(|| startup(requested.clone()));
+    let restored =
+        (requested.is_none() && sram_seed.is_none() && !fresh && Settings::load().restore)
+            .then(session::saved)
+            .flatten()
+            .and_then(|path| match load(&path, None) {
+                Ok(calc) => Some((calc, SESSION_TITLE.to_string())),
+                Err(message) => {
+                    eprintln!("{message}, starting from the ROM instead");
+                    None
+                }
+            });
+    let initial = restored.or_else(|| startup(requested.clone(), sram_seed.as_deref()));
     if requested.is_some() && initial.is_none() {
         return ExitCode::from(1);
     }
@@ -201,15 +214,15 @@ fn main() -> ExitCode {
         cx.set_global(Settings::load());
         match initial {
             Some((calc, title)) => open_calculator(calc, title, layout, cx),
-            None => choose_rom(layout, cx),
+            None => choose_rom(layout, sram_seed.clone(), cx),
         }
     });
     ExitCode::SUCCESS
 }
 
-fn startup(requested: Option<PathBuf>) -> Option<(Calc, String)> {
+fn startup(requested: Option<PathBuf>, sram_seed: Option<&str>) -> Option<(Calc, String)> {
     match requested.or_else(startup_rom) {
-        Some(path) => match load(&path).map(|calc| (calc, file_title(&path))) {
+        Some(path) => match load(&path, sram_seed).map(|calc| (calc, file_title(&path))) {
             Ok(loaded) => {
                 if is_state(&path) {
                     recent::add(&path);

@@ -538,7 +538,7 @@ calc:screenshot(cebox.artifacts .. "/menu.png")
 
 `calc:screen_hash() -> string`
 
-A 16 digit upper case hex FNV-1a hash of the screen pixels. Equal screens give equal hashes. Runs that read unmapped memory may differ because bus noise comes from the host operating system CSPRNG.
+A 16 digit upper case hex FNV-1a hash of the screen pixels. Equal screens give equal hashes. Reuse the calculator's SRAM seed to reproduce screen hashes for programs that read unmapped memory.
 
 Returns the hash string.
 

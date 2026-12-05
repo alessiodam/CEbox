@@ -51,10 +51,11 @@ The parsers of untrusted input (ROMs, states, variable files and more) are [fuzz
 
 ## Determinism
 
-The same ROM, state and inputs give the same cycle counts. Reads that reach bus noise are intentionally nondeterministic: CEbox fills them directly from the host operating system's CSPRNG. This is the same in the desktop app, command line, test runner, MCP server and lockstep tool. A saved state does not capture future operating-system randomness.
+The same ROM, state and inputs give the same cycle counts. Each calculator has a 124-byte SRAM noise seed. With H=0.26, 992 raw samples carry 257.92 bits of min-entropy, exceeding the 256-bit seed-input budget. CEbox accepts a supplied seed for deterministic replay or creates one with the host operating system CSPRNG, then derives a ChaCha20 key from it. GUI and headless front ends use the same behavior. A saved state preserves the seed and generator position. User-supplied seeds are reproducibility inputs; they do not demonstrate that hardware noise meets the entropy estimate.
 
-- Reads of unmapped memory return fresh bytes from the operating system's CSPRNG. Programs can use this as a random source (for example the RAM hole at `D65800` that CE random number generators sample).
-- Every front end uses the same source. If a test's result depends on bus-noise values, that test may not reproduce byte-for-byte on rerun.
+- Reads of unmapped memory return bus noise, which some programs use as a random source (for example the RAM hole at `D65800` that CE random number generators sample).
+- The desktop Settings panel displays the selected seed. `cebox-gui --sram-seed=<248 hex digits> rom.rom` and the headless `open` command's `sram_seed` parameter accept exactly 248 hexadecimal digits. Headless status returns the actual seed for reproducibility.
+- Runs without a supplied seed use a new OS-CSPRNG seed, so bus-noise-dependent results vary between runs. Reuse the reported seed to repeat them.
 - Host time is only used when you ask for it: real time throttling, or setting the clock.
 
 ## Status
