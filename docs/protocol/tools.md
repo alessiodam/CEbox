@@ -81,6 +81,7 @@ Many tools return a status object:
 | `cycles` | integer | CPU cycles since power on |
 | `seconds` | number | `frames / 60` |
 | `screen_hash` | string | 16 hex digit FNV-1a hash of the screen pixels |
+| `sram_seed` | string | Exactly 248 hexadecimal digits (124 bytes) used to seed the calculator's ChaCha20 SRAM noise generator |
 
 ### Stop
 
@@ -106,7 +107,7 @@ Addresses in results are 6 hex digit strings without a prefix.
 
 ### open
 
-`open {rom?: string, state?: string, no_boot?: boolean, revision?: string, session?: string} -> {session, status}`
+`open {rom?: string, state?: string, no_boot?: boolean, revision?: string, sram_seed?: string, session?: string} -> {session, status}`
 
 Start a calculator session from a ROM image or from a CEbox state file. From a ROM it boots for 4 emulated seconds and lands on the home screen. Opening a name that is already in use replaces that session.
 
@@ -116,9 +117,10 @@ Start a calculator session from a ROM image or from a CEbox state file. From a R
 | `state` | string | | Path to a CEbox state file, at most 8 MiB |
 | `no_boot` | boolean | `false` | With `rom`: do not run the 4 boot seconds |
 | `revision` | string | from the boot code | With `rom`: hardware revision, `pre-a` or `i` |
+| `sram_seed` | string | OS CSPRNG | With `rom`: optional 248-digit hexadecimal SRAM noise seed. The selected seed is returned in `status` and can be reused to reproduce the run. |
 | `session` | string | `"main"` | Name of the new session |
 
-Give exactly one of `rom` and `state`.
+Give exactly one of `rom` and `state`. `sram_seed` applies only when opening a ROM.
 
 Result: `session` (the name) and [`status`](#status).
 

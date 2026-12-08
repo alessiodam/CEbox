@@ -196,7 +196,8 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let mut calc = match Calc::new(&rom) {
+    let sram_seed = "01".repeat(124);
+    let mut calc = match Calc::with_revision_and_sram_seed(&rom, None, Some(&sram_seed)) {
         Ok(calc) => calc,
         Err(error) => {
             eprintln!("failed to load {rom_path}: {error}");

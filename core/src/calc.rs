@@ -1,6 +1,6 @@
 use crate::{
     backlight::Backlight,
-    bus::{Noise, RAM_SIZE},
+    bus::{Noise, RAM_SIZE, SRAM_SEED_BYTES, SramSeed},
     control::Control,
     cpu::Cpu,
     debug::{Debugger, RunLimit, StopReason},
@@ -20,10 +20,21 @@ use crate::{
     watchdog::Watchdog,
 };
 
-const NOISE_SEED: [u8; 3] = [1, 2, 3];
 const PORT_PAGE: usize = 0x100;
 const FETCH_BUFFER_SIZE: usize = 16;
 const BATTERY_STATUS_AFTER_WAKE: u8 = !1;
+
+fn parse_sram_seed(text: &str) -> Option<SramSeed> {
+    let text = text.trim();
+    if text.len() != SRAM_SEED_BYTES * 2 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut seed = [0; SRAM_SEED_BYTES];
+    for (index, byte) in seed.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(seed)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Phase {
@@ -72,15 +83,40 @@ impl Calc {
     }
 
     pub fn with_revision(rom_image: &[u8], chosen: Option<Revision>) -> Result<Calc, RomError> {
+        Calc::with_revision_and_sram_seed(rom_image, chosen, None)
+    }
+
+    pub fn with_revision_and_sram_seed(
+        rom_image: &[u8],
+        chosen: Option<Revision>,
+        seed: Option<&str>,
+    ) -> Result<Calc, RomError> {
         let (flash, detected) = rom::prepare(rom_image)?;
         let revision = chosen.unwrap_or(detected);
-        let mut calc = Calc::with_flash(flash, revision);
+        let environment_seed = if seed.is_none() {
+            match std::env::var("CEBOX_SRAM_SEED") {
+                Ok(seed) => Some(seed),
+                Err(std::env::VarError::NotPresent) => None,
+                Err(std::env::VarError::NotUnicode(_)) => return Err(RomError::InvalidSramSeed),
+            }
+        } else {
+            None
+        };
+        let seed = match seed.or(environment_seed.as_deref()) {
+            Some(seed) => parse_sram_seed(seed).ok_or(RomError::InvalidSramSeed)?,
+            None => {
+                let mut seed = [0; SRAM_SEED_BYTES];
+                getrandom::fill(&mut seed).map_err(RomError::Randomness)?;
+                seed
+            }
+        };
+        let mut calc = Calc::with_flash(flash, revision, Noise::new(seed));
         calc.schedule.reset();
         calc.reset_devices();
         Ok(calc)
     }
 
-    fn with_flash(flash: Vec<u8>, revision: Revision) -> Calc {
+    fn with_flash(flash: Vec<u8>, revision: Revision, noise: Noise) -> Calc {
         Calc {
             cpu: Cpu::default(),
             schedule: Schedule::new(),
@@ -108,7 +144,7 @@ impl Calc {
             instructions: 0,
             debug: Debugger::new(),
             cycles_before_resets: 0,
-            noise: Noise::new(NOISE_SEED),
+            noise,
             fetch_buffer: [0; FETCH_BUFFER_SIZE],
             fetch_index: 0,
             phase: Phase::Events,
@@ -129,6 +165,7 @@ impl Calc {
         writer.u64(self.resets);
         writer.u64(self.frames);
         writer.u64(self.instructions);
+        // Persist both the original seed and the current generator state.
         writer.bytes(&self.noise.state());
         writer.bytes(&self.fetch_buffer);
         writer.u8(self.fetch_index);
@@ -161,18 +198,25 @@ impl Calc {
             0 => Revision::PreA,
             _ => Revision::I,
         };
-        let mut calc = Calc::with_flash(vec![0xFF; FLASH_SIZE], revision);
-        calc.phase = match reader.choice(3, "phase")? {
+        let phase = match reader.choice(3, "phase")? {
             0 => Phase::Events,
             1 => Phase::Top,
             _ => Phase::Inner,
         };
-        calc.resets = reader.u64()?;
-        calc.frames = reader.u64()?;
-        calc.instructions = reader.u64()?;
-        let mut noise = [0u8; 4];
-        reader.bytes_into(&mut noise, "noise")?;
-        calc.noise = Noise::restore(noise);
+        let resets = reader.u64()?;
+        let frames = reader.u64()?;
+        let instructions = reader.u64()?;
+        let mut noise_state = [0u8; SRAM_SEED_BYTES + 16];
+        reader.bytes_into(&mut noise_state, "noise")?;
+        let mut calc = Calc::with_flash(
+            vec![0xFF; FLASH_SIZE],
+            revision,
+            Noise::restore(noise_state),
+        );
+        calc.phase = phase;
+        calc.resets = resets;
+        calc.frames = frames;
+        calc.instructions = instructions;
         reader.bytes_into(&mut calc.fetch_buffer, "fetch buffer")?;
         calc.fetch_index = reader.u8()? & (FETCH_BUFFER_SIZE as u8 - 1);
         reader.bytes_into(&mut calc.protected_ports, "protected ports")?;
@@ -197,6 +241,18 @@ impl Calc {
         calc.usb.load(&mut reader)?;
         reader.finish()?;
         Ok(calc)
+    }
+
+    pub fn sram_seed(&self) -> SramSeed {
+        self.noise.seed()
+    }
+
+    pub fn sram_seed_hex(&self) -> String {
+        self.noise
+            .seed()
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect()
     }
 
     pub(crate) fn im2_supported(&self) -> bool {

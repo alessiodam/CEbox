@@ -10,6 +10,12 @@ Start `cebox-gui` with the ROM:
 cebox-gui path/to/ce.rom
 ```
 
+CEbox creates a fresh SRAM noise seed from the OS CSPRNG by default. The Settings panel shows the selected seed. To repeat a run, pass that seed when opening the ROM:
+
+```sh
+cebox-gui --sram-seed=<248 hex digits> path/to/ce.rom
+```
+
 Without an argument, CEbox opens the ROM you used last. On the very first start it has none, so it shows a file picker. Cancel the picker and the app quits.
 
 The window opens in the **Play** layout: the calculator in the middle, and the Files, Variables, Projects, Keys, Scripts, USB and Settings tabs on the right. The calculator boots by itself and reaches the home screen after a few seconds.
