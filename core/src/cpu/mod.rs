@@ -654,6 +654,9 @@ impl Persist for Cpu {
         }
         self.prefetch = reader.u8()?;
         self.block_opcode = reader.u8()?;
+        if self.in_block && !block::block_valid(self.block_opcode) {
+            return Err(StateError::Invalid("block opcode"));
+        }
         Ok(())
     }
 }

@@ -471,6 +471,16 @@ mod tests {
     }
 
     #[test]
+    fn states_inside_an_invalid_block_instruction_are_rejected() {
+        let mut calc = Calc::new(&looping_rom()).unwrap();
+        calc.cpu.in_block = true;
+        calc.cpu.block_opcode = 0x00;
+        assert!(Calc::load_state(&calc.save_state()).is_err());
+        calc.cpu.block_opcode = 0xB0;
+        assert!(Calc::load_state(&calc.save_state()).is_ok());
+    }
+
+    #[test]
     fn run_limits_hold_when_the_program_keeps_resetting_the_calculator() {
         let output_every_port_from_de = [0xED, 0xBC];
         let mut calc = Calc::new(&output_every_port_from_de).unwrap();

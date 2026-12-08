@@ -15,7 +15,7 @@ const OPCODE_LDD: u8 = 0xA8;
 const OPCODE_LDIR: u8 = 0xB0;
 const OPCODE_LDDR: u8 = 0xB8;
 
-fn block_valid(opcode: u8) -> bool {
+pub(super) fn block_valid(opcode: u8) -> bool {
     let op = Opcode::new(opcode);
     let group = op.x << 2 | op.p;
     match op.z {
