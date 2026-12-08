@@ -527,7 +527,11 @@ impl Persist for Schedule {
             clock: Clock::Mhz48,
         };
         self.last_memory = reader.u64()?;
-        if !self.items[Event::Second as usize].active {
+        let second_end = self.items[Event::Second as usize].timestamp;
+        let now = self.cycles.checked_mul(self.unit(Clock::Cpu));
+        let within_second = second_end >= BASE_RATE
+            && now.is_some_and(|now| now < second_end.saturating_add(BASE_RATE));
+        if !self.items[Event::Second as usize].active || !within_second {
             return Err(StateError::Invalid("schedule"));
         }
         Ok(())

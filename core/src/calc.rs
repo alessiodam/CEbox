@@ -481,6 +481,15 @@ mod tests {
     }
 
     #[test]
+    fn states_with_cycles_far_past_the_current_second_are_rejected() {
+        let mut calc = Calc::new(&looping_rom()).unwrap();
+        calc.run_cycles(100_000);
+        assert!(Calc::load_state(&calc.save_state()).is_ok());
+        calc.schedule.cycles |= 0x12 << 56;
+        assert!(Calc::load_state(&calc.save_state()).is_err());
+    }
+
+    #[test]
     fn run_limits_hold_when_the_program_keeps_resetting_the_calculator() {
         let output_every_port_from_de = [0xED, 0xBC];
         let mut calc = Calc::new(&output_every_port_from_de).unwrap();
