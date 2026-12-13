@@ -195,6 +195,7 @@ fn sandbox(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
     let report = json!({
         "program": run,
         "state": state,
+        "sram_seed": calc.sram_seed_hex(),
         "emulated_seconds": frames as f64 / FRAMES_PER_SECOND as f64,
         "wall_seconds": started.elapsed().as_secs_f64(),
         "timed_out": timed_out,

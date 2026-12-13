@@ -40,6 +40,7 @@ mod watchdog;
 
 pub use basic_debug::{BasicBreakpoint, BasicPosition};
 pub use bus::RAM_SIZE;
+pub use bus::{SRAM_SEED_BYTES, SramSeed};
 pub use calc::Calc;
 pub use cpu::Cpu;
 pub use keys::{KEYS, Key, find_key};

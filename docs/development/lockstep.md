@@ -10,7 +10,7 @@
 | File | What it does |
 | --- | --- |
 | `build.sh` | Copies CEmu's `core` folder into `target/lockstep/core`, patches one line so `cpu.c` calls `lockstep_trace()` before every instruction, and compiles it with `harness.c` into `target/lockstep/harness`. Prints the harness path |
-| `harness.c` | A small C program around CEmu's core. Loads the ROM, seeds bus noise with `1, 2, 3` like CEbox, turns on LCD DMA unless `LOCKSTEP_NO_DMA` is set, and writes one binary record per instruction to standard output |
+| `harness.c` | A small C program around CEmu's core. Loads the ROM, seeds CEmu bus noise with `1, 2, 3`, turns on LCD DMA unless `LOCKSTEP_NO_DMA` is set, and writes one binary record per instruction to standard output |
 | `src/main.rs` | The `lockstep` binary. Starts the harness, steps a `cebox-core` `Calc` one instruction per record and compares |
 | `run.sh` | Builds the harness and the binary, then runs the comparison |
 
@@ -27,6 +27,8 @@ tools/lockstep/run.sh ROM [COUNT]
 ```
 
 `COUNT` is the number of instructions to compare, 20000000 by default.
+
+CEbox uses a ChaCha20 bus-noise stream seeded from 124 bytes. CEmu's legacy bus-noise generator does not share that stream, so lockstep runs that read unmapped memory can diverge even when CEbox uses a fixed seed.
 
 ```sh
 CEMU_CORE=~/src/CEmu/core tools/lockstep/run.sh rom.rom 50000000

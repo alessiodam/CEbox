@@ -56,6 +56,8 @@ pub enum RomError {
     TooLarge(usize),
     Empty,
     SerialFlash(BootVersion),
+    InvalidSramSeed,
+    Randomness(getrandom::Error),
 }
 
 impl fmt::Display for RomError {
@@ -70,6 +72,18 @@ impl fmt::Display for RomError {
                 formatter,
                 "boot code {version} needs revision M serial flash, which CEbox does not emulate yet"
             ),
+            RomError::InvalidSramSeed => {
+                write!(
+                    formatter,
+                    "the SRAM seed must be exactly 248 hexadecimal characters"
+                )
+            }
+            RomError::Randomness(error) => {
+                write!(
+                    formatter,
+                    "could not get an SRAM seed from the OS CSPRNG: {error}"
+                )
+            }
         }
     }
 }

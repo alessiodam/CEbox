@@ -51,11 +51,11 @@ The parsers of untrusted input (ROMs, states, variable files and more) are [fuzz
 
 ## Determinism
 
-The same ROM, state and inputs give the same cycles, memory and screen every time.
+The same ROM, state and inputs give the same cycle counts. Each calculator has a 124-byte SRAM noise seed. With H=0.26, 992 raw samples carry 257.92 bits of min-entropy, exceeding the 256-bit seed-input budget. CEbox accepts a supplied seed for deterministic replay or creates one with the host operating system CSPRNG, then derives a ChaCha20 key from it. GUI and headless front ends use the same behavior. A saved state preserves the seed and generator position. User-supplied seeds are reproducibility inputs; they do not demonstrate that hardware noise meets the entropy estimate.
 
-- Reads of unmapped memory return bus noise, which some programs use as a random source (for example the RAM hole at `D65800` that CE random number generators sample). The noise generator has a fixed seed.
-- The command line, Lua tests, MCP and the lockstep tool keep that fixed seed, so runs repeat exactly and a failing test fails the same way again.
-- The desktop app mixes in randomness from the operating system at start and every second, because real bus noise does not repeat.
+- Reads of unmapped memory return bus noise, which some programs use as a random source (for example the RAM hole at `D65800` that CE random number generators sample).
+- The desktop Settings panel displays the selected seed. `cebox-gui --sram-seed=<248 hex digits> rom.rom` and the headless `open` command's `sram_seed` parameter accept exactly 248 hexadecimal digits. Headless status returns the actual seed for reproducibility.
+- Runs without a supplied seed use a new OS-CSPRNG seed, so bus-noise-dependent results vary between runs. Reuse the reported seed to repeat them.
 - Host time is only used when you ask for it: real time throttling, or setting the clock.
 
 ## Status

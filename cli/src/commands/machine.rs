@@ -70,11 +70,13 @@ pub fn status(calc: &Calc) -> Value {
         "cycles": calc.schedule.total_cycles(),
         "seconds": calc.frames as f64 / FRAMES_PER_SECOND as f64,
         "screen_hash": format!("{:016X}", calc.screen_hash()),
+        "sram_seed": calc.sram_seed_hex(),
     })
 }
 
 fn open(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
     let name = arguments.session_name()?;
+    let sram_seed = arguments.string("sram_seed")?;
     let mut calc = match (arguments.string("rom")?, arguments.string("state")?) {
         (Some(rom), None) => {
             let image = read_file(rom, MAX_ROM_BYTES)?;
@@ -86,10 +88,17 @@ fn open(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
                     })
                 })
                 .transpose()?;
-            Calc::with_revision(&image, revision)
+            Calc::with_revision_and_sram_seed(&image, revision, sram_seed)
                 .map_err(|error| CommandError::Failed(format!("failed to load {rom}: {error}")))?
         }
         (None, Some(state)) => {
+            if sram_seed.is_some() {
+                return Err(CommandError::Invalid(
+                    "sram_seed",
+                    "only applies when opening a ROM; saved states already contain their seed"
+                        .to_string(),
+                ));
+            }
             let bytes = read_file(state, MAX_STATE_BYTES)?;
             Calc::load_state(&bytes)
                 .map_err(|error| CommandError::Failed(format!("failed to load {state}: {error}")))?
@@ -305,6 +314,12 @@ pub static SPECS: [Spec; 14] = [
                 Kind::String,
                 false,
                 "hardware revision for a ROM: pre-a or i, default from the boot code",
+            ),
+            parameter(
+                "sram_seed",
+                Kind::String,
+                false,
+                "optional 248-digit hexadecimal (124-byte) bus-noise seed; the actual seed is returned in status",
             ),
             parameter("session", Kind::String, false, SESSION),
         ],
