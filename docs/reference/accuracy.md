@@ -47,7 +47,7 @@ The [lockstep tool](../development/lockstep.md) runs CEmu's core and CEbox side 
 
 With OS 5.4.0.0034, the two emulators match for 20 million instructions: the boot and about three minutes of idle on the home screen, until TI-OS powers off. This holds both with and without LCD DMA bus contention.
 
-The parsers of untrusted input (ROMs, states, variable files and more) are [fuzzed](../development/fuzzing.md) every night.
+The parsers of untrusted input (ROMs, states, variable files and more) are [fuzzed](../development/fuzzing.md).
 
 ## Determinism
 

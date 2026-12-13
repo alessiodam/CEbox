@@ -5,8 +5,7 @@ The GitHub workflows that check CEbox, publish its releases and deploy this site
 | Workflow | File | Runs on |
 | --- | --- | --- |
 | [CI](#ci) | `ci.yml` | Pushes to `main`, pull requests, merge queues, by hand, and from the release workflow |
-| [Fuzz](#fuzz) | `fuzz.yml` | Every night, pull requests that change `fuzz/**`, by hand |
-| [Scheduled checks](#scheduled-checks) | `audit.yml` | Every day, by hand |
+| [Fuzz](#fuzz) | `fuzz.yml` | Pull requests that change `fuzz/**`, by hand |
 | [CodeQL](#codeql) | `codeql.yml` | Pushes to `main`, pull requests, every Monday, by hand |
 | [Release](#release) | `release.yml` | Pushing a `v*` tag, by hand |
 | [Docs](#docs) | `docs.yml` | Pushes to `main` and pull requests that change the docs, by hand |
@@ -23,7 +22,7 @@ The GitHub workflows that check CEbox, publish its releases and deploy this site
 | `CARGO_FUZZ_VERSION` | `cargo fuzz` |
 | `CARGO_LLVM_COV_VERSION` | Coverage |
 | `ACTIONLINT_VERSION` | Workflow linting |
-| `FUZZ_SECONDS` | Seconds per target in the nightly fuzz run |
+| `FUZZ_SECONDS` | Seconds per target in a fuzz run started by hand |
 | `FUZZ_SMOKE_SECONDS` | Seconds per target when a pull request changes the fuzz targets |
 | `ZENSICAL_VERSION` | The documentation site generator |
 
@@ -42,7 +41,7 @@ The local composite action `.github/actions/setup` loads this file into the envi
 | Fuzz targets build | Builds every fuzz target with AddressSanitizer and runs each on its seeds. See [Fuzzing](fuzzing.md) |
 | Lua tests on a real ROM | Builds `cebox`, downloads the encrypted ROM, decrypts it with the `CE_ROM_KEY` secret and runs `cebox test examples/tests` with JUnit, JSON and failure artifacts. The ROM is shredded afterwards; on failure the artifacts are uploaded as `cebox-artifacts` |
 
-macOS is not in this workflow, because hosted macOS runners often queue for a long time. It runs in the [scheduled checks](#scheduled-checks) instead.
+macOS is not in this workflow, because hosted macOS runners often queue for a long time. Run the tests there by hand when a change could affect it.
 
 ### The CE_ROM_KEY secret
 
@@ -57,17 +56,7 @@ To run the job in your own fork, upload your own encrypted ROM, change `CE_ROM_U
 
 ## Fuzz
 
-`fuzz.yml` runs every fuzz target for `FUZZ_SECONDS` each night at 03:17 UTC, with the corpus kept in the Actions cache between nights. Crash inputs are uploaded as `fuzz-crash-<target>`. See [Fuzzing](fuzzing.md#in-ci).
-
-## Scheduled checks
-
-`audit.yml` runs every day at 06:05 UTC:
-
-| Job | What it checks |
-| --- | --- |
-| Security advisories | `cargo deny check advisories` on both lock files against the RustSec database, so a new advisory shows up even without a commit |
-| Rust stable and Rust beta | Clippy and the tests with the newest stable and beta releases, to catch breakage before the pinned version moves |
-| Test (macOS) | The unit tests of `cebox-core`, `cebox` and `lockstep` on macOS |
+`fuzz.yml` runs every fuzz target for `FUZZ_SECONDS` when started by hand, and for `FUZZ_SMOKE_SECONDS` on pull requests that change `fuzz/**`. The corpus is kept in the Actions cache between runs. Crash inputs are uploaded as `fuzz-crash-<target>`. See [Fuzzing](fuzzing.md#in-ci).
 
 ## CodeQL
 

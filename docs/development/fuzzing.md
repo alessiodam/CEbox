@@ -1,6 +1,6 @@
 # Fuzzing
 
-Every parser of untrusted input in CEbox has a fuzz target. They run every night in CI, and you can run them locally with `cargo fuzz`. The rule they enforce: hostile input never panics, hangs or escapes its sandbox.
+Every parser of untrusted input in CEbox has a fuzz target. CI runs each one briefly on its seeds, and you can run them longer locally with `cargo fuzz`. The rule they enforce: hostile input never panics, hangs or escapes its sandbox.
 
 ## Targets
 
@@ -69,13 +69,13 @@ Targets without a seeds folder start from an empty corpus.
 
 The **Fuzz targets build** job in the [CI workflow](ci-and-releases.md#ci) builds every target with AddressSanitizer and runs each one on its seeds for 2000 runs. A target that no longer builds or crashes on a seed fails the pull request.
 
-### Every night
+### Longer runs
 
-The [Fuzz workflow](ci-and-releases.md#fuzz) (`.github/workflows/fuzz.yml`) runs at 03:17 UTC, one job per target:
+The [Fuzz workflow](ci-and-releases.md#fuzz) (`.github/workflows/fuzz.yml`) is started by hand and runs one job per target:
 
 1. Restores the target's corpus from the cache.
 2. Runs `cargo fuzz run -O` with the corpus and seeds for `FUZZ_SECONDS` (600 seconds), with a 20 second limit per input and 4096 MB of memory.
-3. Minimizes the corpus with `cargo fuzz cmin` and caches it for the next night.
+3. Minimizes the corpus with `cargo fuzz cmin` and caches it for the next run.
 4. Writes the corpus size and the number of crash inputs to the job summary.
 5. On a crash, uploads the inputs as an artifact called `fuzz-crash-<target>`.
 
