@@ -135,7 +135,7 @@ jobs:
           cache-key: coverage
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-llvm-cov@${{ env.CARGO_LLVM_COV_VERSION }}
 
@@ -179,7 +179,7 @@ jobs:
         run: grep -E '^[A-Z_]+=' .github/ci-versions.env >> "$GITHUB_ENV"
 
       - name: Install cargo-deny
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-deny@${{ env.CARGO_DENY_VERSION }}
 
@@ -203,7 +203,7 @@ jobs:
           cache-workspaces: fuzz -> target
 
       - name: Install cargo-fuzz
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-fuzz@${{ env.CARGO_FUZZ_VERSION }}
 
