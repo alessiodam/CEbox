@@ -55,7 +55,7 @@ jobs:
           cache-workspaces: fuzz -> target
 
       - name: Install cargo-fuzz
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-fuzz@${{ env.CARGO_FUZZ_VERSION }}
 
