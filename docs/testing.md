@@ -180,7 +180,7 @@ test("HTTPTEST", function(calc)
     calc:send(name)
   end
   for i = 0, 9 do calc:send("LWIP." .. i .. ".8xv") end
-  calc:launch("INSTALL")
+  calc:launch("LWIPINST")
   calc:run{until_stable = true, frames = 6000, stable_frames = 120}
   calc:press("left", "enter")
   calc:usb_attach("ethernet", {aliases = {["192.168.84.1"] = "127.0.0.1"}})
@@ -195,4 +195,4 @@ test("HTTPTEST", function(calc)
 end)
 ```
 
-Build LWHTTP and HTTPTEST with the toolchain, ce-libify and lwIP-CE versions that lwHTTP's CI pins, and use the `truststore-latest` lwIPCERT.
+Build LWHTTP and HTTPTEST with the toolchain, ce-libify and lwIP-CE versions that lwHTTP's CI pins, and use the `truststore-latest` lwIPCERT. Before v4.1.0, the lwIP-CE installer is called `INSTALL`.
