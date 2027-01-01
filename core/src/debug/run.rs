@@ -89,6 +89,7 @@ impl Calc {
     }
 
     fn breakpoint_fires(&mut self, id: u32, mut context: Context) -> bool {
+        self.sync_coprocessor();
         let Some(index) = self
             .debug
             .breakpoints
@@ -113,6 +114,7 @@ impl Calc {
         if let Some(text) = text {
             let entry = LogEntry {
                 breakpoint: id,
+                arm: false,
                 pc: self.cpu.pc,
                 cycles: self.schedule.total_cycles(),
                 text,
@@ -148,7 +150,7 @@ impl Calc {
                 id,
                 Context {
                     hits: 0,
-                    value,
+                    value: u32::from(value),
                     address,
                 },
             )
@@ -170,7 +172,7 @@ impl Calc {
                 id,
                 Context {
                     hits: 0,
-                    value,
+                    value: u32::from(value),
                     address,
                 },
             )
@@ -322,16 +324,33 @@ impl Calc {
         self.debug.unwind(stack, mask);
     }
 
+    fn run_next(&mut self, bounds: &RunBounds, unwatched: bool, lockstep: bool) {
+        if unwatched && self.phase == Phase::Inner && !self.debug.armed(Access::Execute) {
+            self.run_unwatched(bounds);
+            return;
+        }
+        self.step();
+        if lockstep {
+            self.sync_coprocessor();
+        }
+    }
+
     pub fn run(&mut self, limit: RunLimit) -> StopReason {
         let bounds = RunBounds::new(self, limit);
-        let unwatched = self.debug.until.is_none() && !self.debug.counting();
+        let lockstep = self
+            .coprocessor
+            .as_ref()
+            .is_some_and(|chip| chip.debug.armed() || self.debug.until.is_some());
+        let unwatched = self.debug.until.is_none() && !self.debug.counting() && !lockstep;
         self.debug.pending = None;
         self.debug.resume_address = Some(self.cpu.pc);
+        self.resume_coprocessor();
+        if lockstep {
+            self.sync_coprocessor();
+        }
         loop {
-            if unwatched && self.phase == Phase::Inner && !self.debug.armed(Access::Execute) {
-                self.run_unwatched(&bounds);
-            } else {
-                self.step();
+            if self.debug.pending.is_none() {
+                self.run_next(&bounds, unwatched, lockstep);
             }
             if self.debug.basic_moved {
                 self.debug.basic_moved = false;
@@ -342,14 +361,19 @@ impl Calc {
             {
                 self.debug.stop(StopReason::Condition);
             }
-            if let Some(reason) = self.debug.pending.take() {
-                self.debug.remove_temporary();
-                return reason;
+            let limited = bounds.reached(self);
+            if limited || self.debug.pending.is_some() {
+                self.sync_coprocessor();
+                self.remove_temporary_breakpoints();
+                return self.debug.pending.take().unwrap_or(StopReason::Limit);
             }
-            if bounds.reached(self) {
-                self.debug.remove_temporary();
-                return StopReason::Limit;
-            }
+        }
+    }
+
+    fn remove_temporary_breakpoints(&mut self) {
+        self.debug.remove_temporary();
+        if let Some(chip) = &mut self.coprocessor {
+            chip.debug.remove_temporary();
         }
     }
 

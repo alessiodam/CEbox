@@ -126,7 +126,7 @@ sha256sum rom.rom
 
 Upper and lower case hex digits both work. Setting `rom-sha256` makes sure a swapped or corrupted file on the server fails the job instead of running tests on the wrong ROM.
 
-CEbox runs its own checks when it loads the ROM. For example, it refuses boot code 5.3.6 and newer, which needs revision M serial flash. See [File formats](../reference/file-formats.md#rom-images).
+CEbox runs its own checks when it loads the ROM. For example, it refuses an image larger than 4 MiB. See [File formats](../reference/file-formats.md#rom-images).
 
 ## Where the ROM goes
 

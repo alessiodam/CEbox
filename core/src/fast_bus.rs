@@ -1,6 +1,7 @@
 use crate::{calc::Calc, debug::Access};
 
 const REGION_SHIFT: u32 = 20;
+const SERIAL_FLASH_END: u32 = 0xC0_0000;
 const RAM_REGION: u32 = 0xD;
 const RAM_ADDRESS_MASK: u32 = 0x7_FFFF;
 const RAM_READ_CYCLES: u64 = 4;
@@ -45,13 +46,27 @@ impl Calc {
     #[inline(always)]
     fn quick_flash(&mut self, address: u32, fetch: bool) -> Option<u8> {
         if address >= self.flash_controller.limit {
-            return None;
+            return self.quick_serial(address, fetch);
         }
         let value = self.flash.idle_read(address)?;
         if fetch && value == FLASH_UNLOCK_LAST_BYTE {
             return None;
         }
         self.schedule.cycles += u64::from(self.flash_controller.wait_states);
+        Some(value)
+    }
+
+    #[inline(always)]
+    fn quick_serial(&mut self, address: u32, fetch: bool) -> Option<u8> {
+        if address >= SERIAL_FLASH_END {
+            return None;
+        }
+        let serial = self.serial_flash.as_mut()?;
+        let value = *self.flash.data.get(serial.mapped(address))?;
+        if fetch && value == FLASH_UNLOCK_LAST_BYTE {
+            return None;
+        }
+        self.schedule.cycles += serial.touch(address);
         Some(value)
     }
 

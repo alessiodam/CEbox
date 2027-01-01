@@ -60,7 +60,7 @@ Errors are plain sentences, meant to be read by a person or an agent. The common
 | Unknown command | `fly is not a command, call "help" for the list` |
 | Unknown argument | `the argument arguments is invalid: reset does not take bogus` |
 | Missing argument | `the argument keys is required` |
-| Wrong type or value | `the argument revision is invalid: x is not pre-a or i` |
+| Wrong type or value | `the argument revision is invalid: x is not pre-a, i or m` |
 | Number that does not parse | `the argument address is invalid: zz is not a number, use 123, $7B or 0x7B` |
 | No such session | `there is no session named NAME, open one with "open" first` |
 | `arguments` is not an object | `arguments must be an object` |

@@ -83,6 +83,23 @@ How to read the signatures:
 | [`calc:frames`](#calcframes) | Frames since power on |
 | [`calc:reset`](#calcreset) | Reset the calculator |
 
+### ARM coprocessor methods
+
+| Method | Purpose |
+| --- | --- |
+| [`calc:has_arm`](#calchas_arm) | Whether this calculator has a coprocessor |
+| [`calc:arm_status`](#calcarm_status) | Its mode, resets and faults |
+| [`calc:arm_registers`](#calcarm_registers) | Its registers |
+| [`calc:arm_set_register`](#calcarm_set_register) | Change a register |
+| [`calc:arm_memory`](#calcarm_memory) | Read its memory as a string of bytes, up to 256 KB |
+| [`calc:arm_poke`](#calcarm_poke) | Write its flash or RAM, or one peripheral register |
+| [`calc:arm_load_firmware`](#calcarm_load_firmware) | Load [firmware]( |
+| [`calc:arm_reset`](#calcarm_reset) | Pulse its reset line |
+| [`calc:arm_breakpoint`](#calcarm_breakpoint) | Add a breakpoint, watchpoint or logpoint |
+| [`calc:arm_remove_breakpoint`](#calcarm_remove_breakpoint) | Remove one |
+| [`calc:arm_stop_on`](#calcarm_stop_on) | Stop emulation when the ARM takes a HardFault or resets itself |
+| [`calc:arm_step`](#calcarm_step) | Step the ARM `into` (default), `over` or `out` |
+
 ## Test structure
 
 These functions only exist in test files, and only while the file loads. Calling them inside a test raises `test() can only be called while the test file loads, not inside a test`.
@@ -369,7 +386,7 @@ Create a calculator. In a test you usually use the `calc` argument instead; `ceb
 | `rom` | string | the run's ROM | ROM path, relative to the test file's folder |
 | `state` | string | | CEbox state file, relative to the test file's folder. Wins over `rom` |
 | `boot` | boolean | `true` | Boot to the home screen (4 emulated seconds, then wait for the OS to be idle). `false` returns the machine at power on |
-| `revision` | string | from the boot code | Hardware revision, `pre-a` or `i` |
+| `revision` | string | from the boot code | Hardware revision, `pre-a`, `i` or `m` |
 
 Returns a calculator. With no `rom` and no `state`, the ROM comes from `--rom`, `CEBOX_ROM` or `cebox.toml`; in a test, `cebox.open{}` returns a fresh copy of the already booted machine, which is instant.
 
@@ -496,7 +513,7 @@ Returns a RunResult table:
 
 | Field | Type | When | Meaning |
 | --- | --- | --- | --- |
-| `reason` | string | always | `limit`, `breakpoint`, `watchpoint`, `condition`, `basic_breakpoint`, `port`, `reset`, `nmi`, `software`, `step` or `interrupted` |
+| `reason` | string | always | `limit`, `breakpoint`, `watchpoint`, `condition`, `basic_breakpoint`, `port`, `reset`, `nmi`, `software`, `step` or `interrupted`. On a Python edition also `arm_breakpoint`, `arm_watchpoint`, `arm_step`, `arm_fault` and `arm_reset`, where `id`, `address`, `access` and `value` describe the ARM |
 | `pc` | integer | always | Program counter |
 | `frames` | integer | always | Frames since power on |
 | `cycles` | integer | always | Cycles since power on |
@@ -997,6 +1014,130 @@ Reset the calculator, like the reset button. Returns nothing.
 ```lua
 calc:reset()
 calc:run{frames = 240}
+```
+
+## ARM coprocessor
+
+For ROMs of the [Python editions](../reference/coprocessor.md). Except for `has_arm`, these methods raise an error on other calculators. Addresses are 32 bits wide.
+
+### calc:has_arm
+
+`calc:has_arm() -> boolean`
+
+Whether this calculator has a coprocessor.
+
+```lua
+if calc:has_arm() then print(calc:arm_status().mode) end
+```
+
+### calc:arm_status
+
+`calc:arm_status() -> table`
+
+Its mode, resets and faults: `mode`, `firmware`, `cycles`, `instructions`, `last_reset`, `resets`, `watchdog_resets`, `faults`, `last_fault`, `flash_writes`, `spi_frames`, `unmodelled_accesses`.
+
+```lua
+expect(calc:arm_status().faults):to_be(0)
+```
+
+### calc:arm_registers
+
+`calc:arm_registers() -> table`
+
+Its registers: `r0` to `r12`, `sp`, `lr`, `pc`, `psr`, `exception`.
+
+```lua
+print(string.format("%08X", calc:arm_registers().pc))
+```
+
+### calc:arm_set_register
+
+`calc:arm_set_register(name: string, value: integer)`
+
+Change a register.
+
+```lua
+calc:arm_set_register("r0", 5)
+```
+
+### calc:arm_memory
+
+`calc:arm_memory(address: integer, length: integer) -> string`
+
+Read its memory as a string of bytes, up to 256 KB.
+
+```lua
+local counter = string.unpack("<I4", calc:arm_memory(0x20000100, 4))
+```
+
+### calc:arm_poke
+
+`calc:arm_poke(address: integer, bytes: string)`
+
+Write its flash or RAM, or one peripheral register.
+
+```lua
+calc:arm_poke(0x20000100, string.pack("<I4", 1))
+```
+
+### calc:arm_load_firmware
+
+`calc:arm_load_firmware(path: string)`
+
+Load [firmware](../reference/coprocessor.md#firmware) from a file in the test's folder and restart the chip.
+
+```lua
+calc:arm_load_firmware("firmware.uf2")
+```
+
+### calc:arm_reset
+
+`calc:arm_reset()`
+
+Pulse its reset line.
+
+```lua
+calc:arm_reset()
+```
+
+### calc:arm_breakpoint
+
+`calc:arm_breakpoint{address: integer, end_address?: integer, read?: boolean, write?: boolean, execute?: boolean, condition?: string, log?: string, hit_target?: integer} -> integer`
+
+Add a breakpoint, watchpoint or logpoint, with the options of [`calc:breakpoint`](#calcbreakpoint). Returns its id.
+
+```lua
+local id = calc:arm_breakpoint{address = 0x20000100, write = true, condition = "value == 0"}
+```
+
+### calc:arm_remove_breakpoint
+
+`calc:arm_remove_breakpoint(id: integer) -> boolean`
+
+Remove one. Returns whether it existed.
+
+```lua
+calc:arm_remove_breakpoint(id)
+```
+
+### calc:arm_stop_on
+
+`calc:arm_stop_on{fault?: boolean, reset?: boolean}`
+
+Stop emulation when the ARM takes a HardFault or resets itself. Options left out stay as they are.
+
+```lua
+calc:arm_stop_on{fault = true}
+```
+
+### calc:arm_step
+
+`calc:arm_step(mode?: string, count?: integer) -> table`
+
+Step the ARM `into` (default), `over` or `out`. Returns the reason it stopped, like [`calc:step`](#calcstep).
+
+```lua
+calc:arm_step("into", 100)
 ```
 
 ## Lua environment

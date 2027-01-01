@@ -23,6 +23,20 @@ const MAX_TIMING_VALUE: u64 = 0x1_0000;
 const CURSOR_SYNC_LIMIT: u16 = 0xC18;
 const PERIPHERAL_ID: [u8; 8] = [0x11, 0x11, 0x14, 0x00, 0x0D, 0xF0, 0x05, 0xB1];
 
+struct Delays {
+    parallel_flash: [u64; 4],
+    serial_flash: [u64; 4],
+}
+
+const CONTROL_DELAYS: Delays = Delays {
+    parallel_flash: [8, 10, 14, 19],
+    serial_flash: [8, 10, 12, 21],
+};
+const CURSOR_DELAYS: Delays = Delays {
+    parallel_flash: [7, 9, 11, 14],
+    serial_flash: [7, 7, 9, 12],
+};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum Stage {
     #[default]
@@ -261,9 +275,14 @@ impl Lcd {
         schedule.repeat(Event::Lcd, duration);
     }
 
-    fn control_delay(cpu_speed: u8, schedule: &mut Schedule, base: [u64; 4]) {
+    fn control_delay(cpu_speed: u8, serial_flash: bool, schedule: &mut Schedule, delays: Delays) {
+        let base = if serial_flash {
+            delays.serial_flash
+        } else {
+            delays.parallel_flash
+        };
         schedule.cycles += base[usize::from(cpu_speed & 3)];
-        if cpu_speed & 3 == 3 {
+        if cpu_speed & 3 == 3 && !serial_flash {
             schedule.cycles |= 1;
         }
     }
@@ -329,6 +348,7 @@ impl Lcd {
         port: u16,
         value: u8,
         cpu_speed: u8,
+        serial_flash: bool,
         schedule: &mut Schedule,
         ram: &[u8],
     ) {
@@ -338,12 +358,12 @@ impl Lcd {
             0x000..=0x00C => {
                 let register = usize::from(index >> 2);
                 self.timing[register] = with_byte(self.timing[register], shift, value);
-                Lcd::control_delay(cpu_speed, schedule, [8, 10, 14, 19]);
+                Lcd::control_delay(cpu_speed, serial_flash, schedule, CONTROL_DELAYS);
             }
             0x010 => self.upbase = with_byte(self.upbase, shift, value) & !7,
             0x014 => self.lpbase = with_byte(self.lpbase, shift, value) & !7,
             0x018 => {
-                Lcd::control_delay(cpu_speed, schedule, [8, 10, 14, 19]);
+                Lcd::control_delay(cpu_speed, serial_flash, schedule, CONTROL_DELAYS);
                 self.process_dma(schedule, ram, 0);
                 let old = self.control;
                 self.control = with_byte(self.control, shift, value);
@@ -376,7 +396,7 @@ impl Lcd {
                 self.cursor_image[usize::from(port - 0x800)] = value
             }
             0xC00..=0xDFC => {
-                Lcd::control_delay(cpu_speed, schedule, [7, 9, 11, 14]);
+                Lcd::control_delay(cpu_speed, serial_flash, schedule, CURSOR_DELAYS);
                 if index < CURSOR_SYNC_LIMIT {
                     self.process_dma(schedule, ram, 0);
                 }

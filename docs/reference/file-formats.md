@@ -18,8 +18,9 @@ The files CEbox reads and writes, what it checks, and the limits it enforces. CE
 A ROM image is a raw dump of the calculator's flash chip. CEbox does not include one; see [Getting a ROM](../getting-started/rom.md).
 
 - The file must not be empty and may be at most 4194304 bytes (4 MiB), the size of the flash. A shorter file is padded with `0xFF`, like erased flash.
-- CEbox reads the boot code version from the image. Boot code 5.3.6 and newer needs revision M serial flash, which CEbox does not emulate yet, so such ROMs are refused: `boot code 5.3.6.0000 needs revision M serial flash, which CEbox does not emulate yet`.
-- The hardware revision comes from the boot code: a ROM whose boot version can be read is treated as revision I, otherwise as pre-A. You can choose the revision yourself, for example with the `revision` argument of `open` (`pre-a` or `i`) or in the desktop app's settings.
+- CEbox reads the boot code version from the image. Boot code 5.3.6 and newer runs on revision M, which has serial flash.
+- The certificate tells whether the ROM is from a Python edition, which adds the [ARM coprocessor](coprocessor.md).
+- The hardware revision comes from the boot code: revision M from 5.3.6 on, revision I for older boot code, and pre-A when no version can be read. You can choose the revision yourself, for example with the `revision` argument of `open` (`pre-a`, `i` or `m`) or in the desktop app's settings.
 
 Errors name the problem: `the rom file is empty`, `the rom is N bytes, but a TI-84 Plus CE rom is at most 4194304 bytes`.
 
@@ -38,17 +39,17 @@ All numbers are little endian.
 | Offset | Size | Content |
 | --- | --- | --- |
 | 0 | 8 | Magic `CEBOXST` followed by the byte `0x01` |
-| 8 | 4 | Format version, currently `6` |
-| 12 | | The machine: revision, run phase, counters (resets, frames, instructions), bus noise state, fetch buffer, port pages, RAM, then the CPU, scheduler, flash chip, flash controller, control ports, timers, RTC, keypad, LCD, SHA-256, watchdog, backlight, SPI, panel, UART and USB in that order |
+| 8 | 4 | Format version, currently `7` |
+| 12 | | The machine: revision, run phase, counters (resets, frames, instructions), bus noise state, fetch buffer, port pages, RAM, then the CPU, scheduler, flash chip, flash controller, control ports, timers, RTC, keypad, LCD, SHA-256, watchdog, backlight, SPI, panel, UART, USB, the serial flash of revision M and the ARM coprocessor in that order |
 
 Byte blocks such as RAM and the flash image are stored as a 64 bit length followed by the bytes. The internal layout after the header changes between format versions and is not a stable interface.
 
 ### Versioning
 
-The format version must match the one this CEbox reads exactly. A state from another format version is refused with:
+This CEbox reads versions 6 and 7. A state from another format version is refused with:
 
 ```text
-the state uses format version 5, but this CEbox reads version 6
+the state uses format version 5, but this CEbox reads version 7
 ```
 
 Keep the CEbox version that wrote a state if you need to open it later. A failing test's `state.cebox` replays with the same CEbox version that ran the test.
@@ -60,7 +61,7 @@ Loading a state checks:
 | Check | Error |
 | --- | --- |
 | The magic is present | `the file is not a CEbox state` |
-| The format version matches | `the state uses format version N, but this CEbox reads version 6` |
+| The format version is known | `the state uses format version N, but this CEbox reads version 7` |
 | Every field is present | `the state file ends too early` |
 | Each block has exactly its expected length (RAM, flash, ports) | `the state has an invalid <block>` |
 | Flags are 0 or 1, choices such as the revision are in range | `the state has an invalid <field>` |

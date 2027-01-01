@@ -6,6 +6,7 @@ use cebox_core::{
 
 use crate::{
     debugger::{
+        arm_state::arm_snapshot,
         hardware::{lcd_registers, timer_registers},
         snapshot::{
             BasicSnapshot, DockData, MEMORY_COLUMNS, MEMORY_ROWS, PROFILE_ENTRIES, Request, decode,
@@ -145,6 +146,7 @@ fn data_for(data: &mut DockData, panel: Panel, calc: &Calc, request: &Request) {
                 })
                 .collect();
         }
+        Panel::Coprocessor => data.arm = arm_snapshot(calc, request.arm),
         _ => {}
     }
 }

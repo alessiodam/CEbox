@@ -32,6 +32,7 @@ jobs:
       matrix:
         target:
           - basic
+          - coprocessor
           - disassembler
           - expression
           - fat_folder

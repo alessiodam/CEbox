@@ -9,7 +9,7 @@ use mlua::{AnyUserData, Lua, Table, UserData, UserDataMethods, Variadic};
 use crate::{
     network::{Link, Network, aliases_with_defaults, bridge, parse_alias},
     script::{
-        debugging,
+        coprocessor, debugging,
         environment::{environment, read_limited},
         image, inspect,
         running::{press, run},
@@ -109,7 +109,7 @@ pub fn open(lua: &Lua, options: Option<Table>) -> mlua::Result<Calculator> {
         .flatten()
         .map(|name| {
             Revision::from_name(&name)
-                .ok_or_else(|| failure(format!("revision {name} is not pre-a or i")))
+                .ok_or_else(|| failure(format!("revision {name} is not pre-a, i or m")))
         })
         .transpose()?;
     if let Some(state) = state {
@@ -284,6 +284,7 @@ impl UserData for Calculator {
             Ok(())
         });
         inspect::add_methods(methods);
+        coprocessor::add_methods(methods);
         debugging::add_methods(methods);
     }
 }

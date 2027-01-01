@@ -1,4 +1,5 @@
 pub mod calculator;
+mod coprocessor;
 mod debugging;
 pub mod environment;
 pub mod image;

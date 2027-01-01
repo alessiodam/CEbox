@@ -63,6 +63,20 @@ How to read the signatures:
 | [`basic`](#basic) | Show or step the running TI-BASIC program |
 | [`basic_breakpoint`](#basic_breakpoint) | Set or remove a TI-BASIC source breakpoint |
 | [`memory_diff`](#memory_diff) | Compare RAM and registers with a snapshot or session |
+| [`arm_status`](#arm_status) | ARM coprocessor: state of the coprocessor |
+| [`arm_registers`](#arm_registers) | ARM coprocessor: registers, flags and interrupts |
+| [`arm_set_register`](#arm_set_register) | ARM coprocessor: change a register |
+| [`arm_read_memory`](#arm_read_memory) | ARM coprocessor: read its memory |
+| [`arm_write_memory`](#arm_write_memory) | ARM coprocessor: write its memory |
+| [`arm_disassemble`](#arm_disassemble) | ARM coprocessor: Thumb disassembly |
+| [`arm_add_breakpoint`](#arm_add_breakpoint) | ARM coprocessor: breakpoint, watchpoint or logpoint |
+| [`arm_remove_breakpoint`](#arm_remove_breakpoint) | ARM coprocessor: remove a breakpoint |
+| [`arm_breakpoints`](#arm_breakpoints) | ARM coprocessor: list breakpoints |
+| [`arm_step`](#arm_step) | ARM coprocessor: step it |
+| [`arm_history`](#arm_history) | ARM coprocessor: last instructions and calls |
+| [`arm_load_firmware`](#arm_load_firmware) | ARM coprocessor: load firmware from a file |
+| [`arm_save_flash`](#arm_save_flash) | ARM coprocessor: save its flash to a file |
+| [`arm_reset`](#arm_reset) | ARM coprocessor: pulse its reset line |
 | [`run_tests`](#run_tests) | Run `*.test.lua` files and return the report |
 | [`sandbox`](#sandbox) | Run a program and report what it did |
 
@@ -99,6 +113,11 @@ Tools that run emulation say why they stopped with a `stopped` field and extra f
 | `nmi` | | A non-maskable interrupt |
 | `software` | `command` | A program asked for a stop through the debug ports |
 | `interrupted` | | The run was interrupted |
+| `arm_step` | | The ARM coprocessor was stepped |
+| `arm_breakpoint` | `id`, `address` (8 hex digits) | An ARM execute breakpoint hit |
+| `arm_watchpoint` | `id`, `address`, `access`, `value` | An ARM read or write watchpoint hit |
+| `arm_fault` | | The ARM took a HardFault and `stop_on_fault` is set |
+| `arm_reset` | `cause` | The ARM reset itself and `stop_on_reset` is set |
 
 Addresses in results are 6 hex digit strings without a prefix.
 
@@ -106,7 +125,7 @@ Addresses in results are 6 hex digit strings without a prefix.
 
 ### open
 
-`open {rom?: string, state?: string, no_boot?: boolean, revision?: string, session?: string} -> {session, status}`
+`open {rom?: string, state?: string, no_boot?: boolean, revision?: string, arm_firmware?: string, session?: string} -> {session, status, coprocessor?}`
 
 Start a calculator session from a ROM image or from a CEbox state file. From a ROM it boots for 4 emulated seconds and lands on the home screen. Opening a name that is already in use replaces that session.
 
@@ -115,7 +134,8 @@ Start a calculator session from a ROM image or from a CEbox state file. From a R
 | `rom` | string | | Path to a TI-84 Plus CE ROM, at most 4 MiB |
 | `state` | string | | Path to a CEbox state file, at most 8 MiB |
 | `no_boot` | boolean | `false` | With `rom`: do not run the 4 boot seconds |
-| `revision` | string | from the boot code | With `rom`: hardware revision, `pre-a` or `i` |
+| `revision` | string | from the boot code | With `rom`: hardware revision, `pre-a`, `i` or `m` |
+| `arm_firmware` | string | | Firmware for the [ARM coprocessor](../reference/coprocessor.md) of a Python edition |
 | `session` | string | `"main"` | Name of the new session |
 
 Give exactly one of `rom` and `state`.
@@ -982,6 +1002,235 @@ Result:
 {"id": 46, "command": "memory_diff", "arguments": {"against": "before"}}
 ```
 
+## ARM coprocessor
+
+For ROMs of the [Python editions](../reference/coprocessor.md). On other calculators these tools fail. Addresses are 32 bits wide, and results show them as 8 hex digits.
+
+### arm_status
+
+`arm_status {stop_on_fault?: boolean, stop_on_reset?: boolean, session?: string}`
+
+What the chip is doing. The two arguments change whether emulation stops when the ARM takes a HardFault or resets itself; left out, they stay as they are.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `stop_on_fault` | boolean | unchanged | Stop when the ARM takes a HardFault |
+| `stop_on_reset` | boolean | unchanged | Stop when the ARM resets itself |
+| `session` | string | `"main"` | Session |
+
+Result: `mode` (`off`, `bootloader`, `running`, `sleeping` or `locked up`), `pc`, `cycles`, `instructions`, `firmware` (whether there is any), `bootloader` (`built in` or `flash`), `last_reset`, `resets` and `watchdog_resets` (only those the chip caused itself), `faults`, `last_fault` (`{pc, reason}`), `flash_erases`, `flash_writes`, `spi_frames`, `unmodelled_accesses` with `last_unmodelled`, and the two stop settings.
+
+```json
+{"id": 49, "command": "arm_status", "arguments": {"stop_on_fault": true}}
+```
+
+### arm_registers
+
+`arm_registers {session?: string}`
+
+Read every register.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `session` | string | `"main"` | Session |
+
+Result: `r0` to `r12`, `sp`, `lr`, `pc`, `psr`, `msp`, `psp`, `vtor`, `interrupts_enabled` and `interrupts_pending` as 8 hex digits, `flags` (upper case when set, such as `nZCv`), `primask`, `control` and `exception` (0 outside a handler).
+
+```json
+{"id": 50, "command": "arm_registers", "arguments": {}}
+```
+
+### arm_set_register
+
+`arm_set_register {name: string, value: integer, session?: string}`
+
+Change one register.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | required | `r0` to `r12`, `sp`, `lr`, `pc`, `msp`, `psp`, `psr` (flags) or `primask` |
+| `value` | integer | required | 32 bit value |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 51, "command": "arm_set_register", "arguments": {"name": "r0", "value": "$1234"}}
+```
+
+### arm_read_memory
+
+`arm_read_memory {address: integer, length?: integer, session?: string}`
+
+Read memory without side effects. Flash starts at 0, RAM at `$20000000`, peripherals at `$40000000`, system registers at `$E000E000`.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | integer | required | First address, or an expression such as `"arm_sp"` |
+| `length` | integer | `16` | Bytes, at most 4096 |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 52, "command": "arm_read_memory", "arguments": {"address": "$20000000", "length": 64}}
+```
+
+### arm_write_memory
+
+`arm_write_memory {address: integer, hex: string, session?: string}`
+
+Write flash or RAM directly, or one peripheral register of 1, 2 or 4 bytes with its normal side effects.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | integer | required | First address, or an expression |
+| `hex` | string | required | Bytes, lowest address first |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 53, "command": "arm_write_memory", "arguments": {"address": "$20000100", "hex": "01000000"}}
+```
+
+### arm_disassemble
+
+`arm_disassemble {address?: integer, count?: integer, session?: string}`
+
+Disassemble Thumb code.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | integer | the ARM `pc` | First instruction |
+| `count` | integer | `20` | Instructions, at most 200 |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 54, "command": "arm_disassemble", "arguments": {"count": 10}}
+```
+
+### arm_add_breakpoint
+
+`arm_add_breakpoint {address: integer, end?: integer, read?: boolean, write?: boolean, execute?: boolean, condition?: string, log?: string, hit_target?: integer, session?: string}`
+
+Like [`add_breakpoint`](#add_breakpoint), for the ARM. Without `read`, `write` or `execute` it stops before the instruction at `address` runs. Watchpoints see the whole value, up to 32 bits.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `address` | integer | required | First address, or an expression |
+| `end` | integer | `address` | Last address |
+| `read` | boolean | `false` | Stop on reads |
+| `write` | boolean | `false` | Stop on writes |
+| `execute` | boolean | `true` when nothing else is set | Stop before execution |
+| `condition` | string |  | Only stop when this [expression](../reference/expressions.md) is true |
+| `log` | string |  | Record this message instead of stopping. It appears in [`log`](#log) with `arm` set to `true` |
+| `hit_target` | integer | `0` | Only stop from this hit on |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 55, "command": "arm_add_breakpoint", "arguments": {"address": "$2100", "condition": "arm_r0 == 5"}}
+```
+
+### arm_remove_breakpoint
+
+`arm_remove_breakpoint {id: integer, session?: string}`
+
+Remove an ARM breakpoint or watchpoint.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | integer | required | From `arm_add_breakpoint` |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 56, "command": "arm_remove_breakpoint", "arguments": {"id": 1}}
+```
+
+### arm_breakpoints
+
+`arm_breakpoints {session?: string}`
+
+List ARM breakpoints and watchpoints with their hits.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 57, "command": "arm_breakpoints", "arguments": {}}
+```
+
+### arm_step
+
+`arm_step {mode?: string, count?: integer, to?: integer, session?: string}`
+
+Step the ARM. The eZ80 keeps running beside it. Stops with `limit` when the chip is off or in the built-in bootloader.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mode` | string | `into` | `into`, `over` or `out` |
+| `count` | integer | `1` | Instructions, for `into` |
+| `to` | integer |  | Run until this address instead |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 58, "command": "arm_step", "arguments": {"mode": "over"}}
+```
+
+### arm_history
+
+`arm_history {count?: integer, session?: string}`
+
+The last instructions with their cycles, and the call stack with exceptions.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `count` | integer | `32` | Instructions, at most 256 |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 59, "command": "arm_history", "arguments": {"count": 50}}
+```
+
+### arm_load_firmware
+
+`arm_load_firmware {path: string, session?: string}`
+
+Put [firmware](../reference/coprocessor.md#firmware) on the chip and restart it.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | required | UF2 file, raw image for `$2000`, or full 256 KB image |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 60, "command": "arm_load_firmware", "arguments": {"path": "firmware.uf2"}}
+```
+
+### arm_save_flash
+
+`arm_save_flash {path: string, session?: string}`
+
+Write the whole 256 KB flash to a file.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | required | File to write |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 61, "command": "arm_save_flash", "arguments": {"path": "coprocessor.bin"}}
+```
+
+### arm_reset
+
+`arm_reset {session?: string}`
+
+Reset the chip. Its flash stays as it is.
+
+| Parameter | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `session` | string | `"main"` | Session |
+
+```json
+{"id": 62, "command": "arm_reset", "arguments": {}}
+```
+
 ## Tests and safety
 
 ### run_tests
@@ -1007,7 +1256,7 @@ Result: the [JSON report](../testing/reports.md#json-report) (`summary` and `tes
 
 `sandbox {files?: string[], run?: string, keys?: string[], seconds?: integer, wall_seconds?: integer, session?: string} -> report + PNG`
 
-Send files, run a program and report what it did: resets, NMIs, traps, flash unlocks and writes by region, protected ports, boot calls from RAM, created, modified and deleted variables, whether it returned, plus a final screenshot. The report is described in [Sandbox](../cli/sandbox.md).
+Send files, run a program and report what it did: resets, NMIs, traps, flash unlocks and writes by region, protected ports, boot calls from RAM, use of the ARM coprocessor, created, modified and deleted variables, whether it returned, plus a final screenshot. The report is described in [Sandbox](../cli/sandbox.md).
 
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |

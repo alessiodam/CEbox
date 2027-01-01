@@ -9,6 +9,7 @@ pub const VRAM_SIZE: usize = 320 * 240 * 2;
 const ADDRESS_MASK: u32 = 0xFF_FFFF;
 const RAM_ADDRESS_MASK: u32 = 0x7_FFFF;
 const UNMAPPED_CYCLES: u64 = 258;
+const SERIAL_UNMAPPED_CYCLES: u64 = 2;
 const RAM_READ_CYCLES: u64 = 4;
 const RAM_WRITE_CYCLES: u64 = 2;
 const UPCURR_FIRST: u16 = 0x02C;
@@ -20,7 +21,10 @@ const PORT_MIRRORS: [u16; 16] = [
     0xFF, 0xFF, 0xFF, 0x1FF, 0xFFF, 0xFF, 0x1F, 0xFF, 0x7F, 0xFFF, 0x7F, 0xFFF, 0xFF, 0x7F, 0x7F,
     0xFFF,
 ];
+const SERIAL_FLASH_MIRROR: u16 = 0xFFF;
+const SERIAL_FLASH_STATUS: u8 = 1 << 4;
 const PROTECTED_LED_PORT: u16 = 0xB00;
+const EDITION_PORT: u16 = 0x03;
 const FETCH_BUFFER_MASK: u8 = 15;
 const FLASH_UNLOCK_SEQUENCE: [u8; 17] = [
     0xF3, 0x18, 0x00, 0xF3, 0xF3, 0xED, 0x7E, 0xED, 0x56, 0xED, 0x39, 0x28, 0xED, 0x38, 0x28, 0xCB,
@@ -95,7 +99,12 @@ impl Calc {
     }
 
     pub(crate) fn unprivileged_code(&self) -> bool {
-        let pc = mask_mode(self.cpu.pc.wrapping_add(1), self.cpu.adl);
+        let next = self.cpu.pc.wrapping_add(1);
+        let pc = if self.serial_flash.is_some() {
+            self.address_mode(next, self.cpu.adl)
+        } else {
+            mask_mode(next, self.cpu.adl)
+        };
         pc > self.control.privileged
             && (pc < self.control.protected_start || pc > self.control.protected_end)
     }
@@ -114,6 +123,10 @@ impl Calc {
     }
 
     fn read_flash(&mut self, address: u32) -> u8 {
+        if let Some(serial) = &mut self.serial_flash {
+            self.schedule.cycles += serial.touch(address);
+            return self.flash.data[serial.mapped(address)];
+        }
         if address < self.flash_controller.limit {
             self.schedule.cycles += u64::from(self.flash_controller.wait_states);
             self.flash.read(address)
@@ -127,7 +140,19 @@ impl Calc {
         }
     }
 
+    fn unmapped_cycles(&mut self) -> u64 {
+        if self.serial_flash.is_some() {
+            SERIAL_UNMAPPED_CYCLES
+        } else {
+            UNMAPPED_CYCLES
+        }
+    }
+
     fn write_flash(&mut self, address: u32, value: u8) {
+        if let Some(serial) = &mut self.serial_flash {
+            self.schedule.cycles += serial.touch(address);
+            return;
+        }
         if address >= self.flash_controller.mapped_bytes {
             self.schedule.cycles += UNMAPPED_CYCLES;
             return;
@@ -151,7 +176,7 @@ impl Calc {
                 value
             }
             0xC => {
-                self.schedule.cycles += UNMAPPED_CYCLES;
+                self.schedule.cycles += self.unmapped_cycles();
                 self.noise()
             }
             0xD => {
@@ -227,7 +252,8 @@ impl Calc {
                     self.write_flash(address, value);
                 }
             }
-            0x8..=0xC => self.schedule.cycles += UNMAPPED_CYCLES,
+            0x8..=0xB if self.serial_flash.is_some() => self.write_flash(address, value),
+            0x8..=0xC => self.schedule.cycles += self.unmapped_cycles(),
             0xD => {
                 self.lcd
                     .process_dma(&mut self.schedule, &self.ram, RAM_WRITE_CYCLES);
@@ -254,8 +280,12 @@ impl Calc {
         self.process_pending_events();
         let address = port & PORT_MIRRORS[range];
         let value = match range {
+            0x0 if address == EDITION_PORT && self.serial_flash.is_some() => SERIAL_FLASH_STATUS,
             0x0 => self.control.read(address, self.usb.status()),
-            0x1 => self.flash_controller.read(address),
+            0x1 => match &mut self.serial_flash {
+                Some(serial) => serial.read(port & SERIAL_FLASH_MIRROR),
+                None => self.flash_controller.read(address),
+            },
             0x2 => self
                 .sha256
                 .read(address, self.control.protected_ports_unlocked()),
@@ -282,7 +312,11 @@ impl Calc {
             0xA => self.keypad.read(address),
             0xB => self.backlight.read(address),
             0xC => self.cxxx_ports[usize::from(address & 0xFF)],
-            0xD => self.spi.read(address, &mut self.schedule),
+            0xD => {
+                let value = self.spi.read(address, &mut self.schedule);
+                self.forward_select();
+                value
+            }
             0xE => self.uart.read(address, &mut self.schedule),
             _ => 0,
         };
@@ -303,8 +337,21 @@ impl Calc {
             0x0 => {
                 let effect = self.control.write(address, value);
                 self.apply_control_effect(effect);
+                if self.coprocessor.is_some() {
+                    self.route_spi();
+                    self.coprocessor_lines_changed();
+                }
             }
-            0x1 => self.flash_controller.write(address, value),
+            0x1 => match &mut self.serial_flash {
+                Some(serial) => {
+                    if self.control.flash_unlocked()
+                        && serial.write(port & SERIAL_FLASH_MIRROR, value, &mut self.flash.data)
+                    {
+                        self.debug.monitor.flash_writes += 1;
+                    }
+                }
+                None => self.flash_controller.write(address, value),
+            },
             0x2 => {
                 let unlocked = self.control.protected_ports_unlocked();
                 let flash_unlocked = self.control.flash_unlocked();
@@ -317,6 +364,7 @@ impl Calc {
                 address,
                 value,
                 self.control.cpu_speed,
+                self.serial_flash.is_some(),
                 &mut self.schedule,
                 &self.ram,
             ),
@@ -334,13 +382,17 @@ impl Calc {
                         self.protected_led = value;
                     } else {
                         self.protected_ports[usize::from(address & 0xFF)] = value;
+                        self.coprocessor_lines_changed();
                     }
                 }
             }
             0xA => self.keypad.write(address, value, &mut self.schedule),
             0xB => self.backlight.write(address, value),
             0xC => self.cxxx_ports[usize::from(address & 0xFF)] = value,
-            0xD => self.spi.write(address, value, &mut self.schedule),
+            0xD => {
+                self.spi.write(address, value, &mut self.schedule);
+                self.forward_select();
+            }
             0xE => self.uart.write(address, value, &mut self.schedule),
             _ => {}
         }

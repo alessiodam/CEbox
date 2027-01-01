@@ -203,6 +203,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    calc.detach_coprocessor();
     calc.lcd.dma = env::var_os("LOCKSTEP_NO_DMA").is_none();
     let mut child = match Command::new(harness)
         .args(

@@ -4,7 +4,7 @@
 
 **The TI-84 Plus CE emulator focused on CI, debugging and AI (MCP).**
 
-CEbox is a TI-84 Plus CE emulator written in Rust. It runs TI-OS and calculator programs with cycle accounting checked against CEmu. It is built for automated work as much as for people: every run is deterministic, every feature works headless, and the same emulator core sits behind the desktop app, the command line, the test runner and the MCP server.
+CEbox is a TI-84 Plus CE emulator written in Rust. It runs TI-OS and calculator programs with cycle accounting checked against CEmu, and emulates the [ARM coprocessor](reference/coprocessor.md) of the Python edition. It is built for automated work as much as for people: every run is deterministic, every feature works headless, and the same emulator core sits behind the desktop app, the command line, the test runner and the MCP server.
 
 !!! warning "You need your own ROM"
     CEbox does not ship a ROM and never will. Dump one from a calculator you own. See [Getting a ROM](getting-started/rom.md).
@@ -78,7 +78,7 @@ CEbox is a TI-84 Plus CE emulator written in Rust. It runs TI-OS and calculator 
 
     ---
 
-    Key names, networking, file formats and debugger expressions.
+    Key names, networking, file formats, debugger expressions and the ARM coprocessor.
 
     [Reference](reference/keys.md)
 

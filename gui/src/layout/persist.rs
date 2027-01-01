@@ -6,7 +6,7 @@ use crate::{
 };
 
 const LAYOUT_FILE: &str = "layout";
-const ADDED_SINCE_UNVERSIONED: [Panel; 1] = [Panel::Projects];
+const ADDED_SINCE_UNVERSIONED: [Panel; 2] = [Panel::Projects, Panel::Coprocessor];
 
 impl Layout {
     pub fn to_text(&self) -> String {
@@ -115,6 +115,15 @@ impl Layout {
 mod tests {
     use super::*;
     use crate::layout::MAX_SIDE;
+
+    #[test]
+    fn a_new_debugger_panel_joins_the_disassembly() {
+        let layout = Layout::parse("pane=center 0 1 disassembly,ti-basic\n").unwrap();
+        assert_eq!(
+            layout.panes(Area::Center)[0].tabs,
+            vec![Panel::Disassembly, Panel::Coprocessor, Panel::Basic]
+        );
+    }
 
     #[test]
     fn a_new_panel_joins_an_old_layout_once() {

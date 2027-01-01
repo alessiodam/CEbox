@@ -27,6 +27,7 @@ pub struct Template {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogEntry {
     pub breakpoint: u32,
+    pub arm: bool,
     pub pc: u32,
     pub cycles: u64,
     pub text: String,

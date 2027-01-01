@@ -9,7 +9,9 @@ use cebox_core::{
 use serde_json::{Value, json};
 
 use crate::commands::{
-    Arguments, CommandError, CommandResult, Kind, Output, Spec, Workspace, parameter, read_file,
+    Arguments, CommandError, CommandResult, Kind, Output, Spec, Workspace,
+    coprocessor::{MAX_FIRMWARE_BYTES, describe_arm_stop, status_json},
+    parameter, read_file,
 };
 
 const MAX_ROM_BYTES: u64 = 0x40_0000;
@@ -60,6 +62,7 @@ pub fn describe_stop(reason: StopReason) -> Value {
             json!({ "stopped": "software", "command": format!("{command:?}") })
         }
         StopReason::Interrupted => json!({ "stopped": "interrupted" }),
+        StopReason::Arm(stop) => describe_arm_stop(stop),
     }
 }
 
@@ -82,7 +85,7 @@ fn open(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
                 .string("revision")?
                 .map(|name| {
                     Revision::from_name(name).ok_or_else(|| {
-                        CommandError::Invalid("revision", format!("{name} is not pre-a or i"))
+                        CommandError::Invalid("revision", format!("{name} is not pre-a, i or m"))
                     })
                 })
                 .transpose()?;
@@ -101,11 +104,19 @@ fn open(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
             ));
         }
     };
+    if let Some(path) = arguments.string("arm_firmware")? {
+        let image = read_file(path, MAX_FIRMWARE_BYTES)?;
+        calc.load_arm_firmware(&image)
+            .map_err(|error| CommandError::Failed(format!("{path}: {error}")))?;
+    }
     if arguments.string("rom")?.is_some() && !arguments.flag("no_boot")? {
         calc.run_frames(BOOT_FRAMES)
             .map_err(|error| CommandError::Failed(format!("booting stopped early: {error}")))?;
     }
-    let result = json!({ "session": name, "status": status(&calc) });
+    let mut result = json!({ "session": name, "status": status(&calc) });
+    if let Some(chip) = &calc.coprocessor {
+        result["coprocessor"] = status_json(chip);
+    }
     workspace.insert(name, calc)?;
     Ok(Output::value(result))
 }
@@ -304,7 +315,13 @@ pub static SPECS: [Spec; 14] = [
                 "revision",
                 Kind::String,
                 false,
-                "hardware revision for a ROM: pre-a or i, default from the boot code",
+                "hardware revision for a ROM: pre-a, i or m, default from the boot code",
+            ),
+            parameter(
+                "arm_firmware",
+                Kind::String,
+                false,
+                "firmware for the ARM coprocessor of a Python edition, see arm_load_firmware",
             ),
             parameter("session", Kind::String, false, SESSION),
         ],

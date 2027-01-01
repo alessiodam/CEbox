@@ -53,6 +53,7 @@ The ROM that `cebox-gui` boots when there is no saved calculator to restore and 
 | **From boot code** (default) | CEbox picks the revision from the ROM's boot code |
 | **Pre-A** | Emulate a pre-A calculator |
 | **I** | Emulate a revision I calculator |
+| **M** | Emulate a revision M calculator, with serial flash |
 
 The choice takes effect the next time a ROM is opened. It does not change a calculator that is already running or a state you load.
 
@@ -78,7 +79,7 @@ Settings are stored as `key=value` lines in `~/.config/cebox/settings` (`$XDG_CO
 | `ghosting` | `1` or `0` | `1` |
 | `response` | `0` to `200` (milliseconds) | `0` |
 | `dma` | `1` or `0` | `1` |
-| `revision` | `auto`, `pre-a` or `i` | `auto` |
+| `revision` | `auto`, `pre-a`, `i` or `m` | `auto` |
 | `restore` | `1` or `0` | `1` |
 | `usb` | `none`, `ethernet`, `wifi`, `disk:PATH`, `folder:PATH` or `passthrough:BUS-PORT` | `none` |
 

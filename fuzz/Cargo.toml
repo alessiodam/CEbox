@@ -102,3 +102,10 @@ path = "fuzz_targets/fat_folder.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "coprocessor"
+path = "fuzz_targets/coprocessor.rs"
+test = false
+doc = false
+bench = false

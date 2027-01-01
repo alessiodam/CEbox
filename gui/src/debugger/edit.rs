@@ -4,6 +4,7 @@ use gpui::{Context, SharedString, div, prelude::*, px, rgb};
 use crate::{
     debugger::{
         DebuggerView,
+        arm_state::ARM_LINE_MASK,
         hardware::{write_lcd, write_timer},
         snapshot::set_register,
         visualizer::MAX_DIMENSION,
@@ -46,6 +47,11 @@ pub enum Target {
     NewWatch,
     TimerRegister(usize),
     LcdRegister(usize),
+    ArmRegister(usize),
+    ArmByte(u32),
+    ArmListing,
+    ArmMemory,
+    ArmBreakpoint,
     VisualizerAddress,
     VisualizerWidth,
     VisualizerHeight,
@@ -169,6 +175,11 @@ impl DebuggerView {
             .ok_or_else(|| format!("{text} is {value}, not a 24 bit address"))
     }
 
+    fn arm_address(&self, text: &str) -> Result<u32, String> {
+        let value = self.value(text)?;
+        u32::try_from(value).map_err(|_| format!("{text} is {value}, not a 32 bit address"))
+    }
+
     fn size(text: &str) -> Result<usize, String> {
         text.trim()
             .parse::<usize>()
@@ -254,6 +265,30 @@ impl DebuggerView {
                 let value = self.value(text)? as u32;
                 let index = *index;
                 self.act(|machine| write_lcd(&mut machine.calc, index, value));
+            }
+            Target::ArmRegister(index) => {
+                let value = self.value(text)? as u32;
+                let index = *index;
+                self.with_chip(|chip| chip.cpu.set_register(index, value));
+            }
+            Target::ArmByte(address) => {
+                let value = self.value(text)? as u8;
+                let address = *address;
+                self.with_chip(|chip| {
+                    chip.poke(address, value);
+                });
+            }
+            Target::ArmListing => self.arm.listing = Some(self.arm_address(text)?),
+            Target::ArmMemory => self.arm.memory = self.arm_address(text)? & ARM_LINE_MASK,
+            Target::ArmBreakpoint => {
+                let address = self.arm_address(text)?;
+                let mask = match self.break_kind {
+                    BreakKind::Port => AccessMask::EXECUTE,
+                    kind => kind.mask(),
+                };
+                self.with_chip(|chip| {
+                    chip.debug.add_breakpoint(address, address, mask);
+                });
             }
             Target::VisualizerAddress => self.visualizer.address = self.address(text)?,
         }

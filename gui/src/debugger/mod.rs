@@ -1,6 +1,8 @@
 mod activity;
+mod arm_state;
 mod breakpoints;
 mod changes;
+mod coprocessor;
 mod describe;
 mod dock;
 mod dock_data;
@@ -21,6 +23,7 @@ use gpui::{AnyElement, Context, KeyDownEvent, div, prelude::*, px, rgb};
 
 use crate::{
     debugger::{
+        arm_state::ArmView,
         changes::Changes,
         edit::{BreakKind, Edit},
         hardware::hardware,
@@ -68,6 +71,7 @@ pub struct DebuggerView {
     pub break_kind: BreakKind,
     pub watches: Vec<String>,
     pub changes: Changes,
+    pub arm: ArmView,
     scroll_remainder: f32,
 }
 
@@ -105,6 +109,7 @@ impl DebuggerView {
             break_kind: BreakKind::Execute,
             watches: Vec::new(),
             changes: Changes::default(),
+            arm: ArmView::default(),
             scroll_remainder: 0.0,
         }
     }
@@ -264,6 +269,7 @@ impl DebuggerView {
                 panels,
                 symbols: &self.symbols,
                 watches: &self.watches,
+                arm: &self.arm,
             },
         ))
     }
@@ -297,6 +303,7 @@ impl DebuggerView {
             Panel::Hardware => hardware(self, snapshot, cx).into_any_element(),
             Panel::System => system(snapshot).into_any_element(),
             Panel::Basic => self.basic_panel(snapshot, cx).into_any_element(),
+            Panel::Coprocessor => self.coprocessor_panel(snapshot, cx).into_any_element(),
             Panel::Visualizer => visualizer(self, cx).into_any_element(),
             _ => div().into_any_element(),
         }

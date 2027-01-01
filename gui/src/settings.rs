@@ -97,6 +97,7 @@ pub fn revision_name(revision: Option<Revision>) -> &'static str {
         None => "auto",
         Some(Revision::PreA) => "pre-a",
         Some(Revision::I) => "i",
+        Some(Revision::M) => "m",
     }
 }
 

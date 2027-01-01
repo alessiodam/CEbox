@@ -5,7 +5,7 @@ use cebox_core::{Calc, LCD_HEIGHT, LCD_PIXELS, LCD_WIDTH, find_key, png};
 
 const FRAMES_PER_SECOND: u64 = 60;
 const DEFAULT_SECONDS: u64 = 10;
-const USAGE: &str = "usage:\n  cebox boot --rom ROM [--seconds N] [--keys a,b,c] [--screenshot FILE]\n  cebox serve    JSON lines on stdin and stdout\n  cebox mcp      MCP server on stdin and stdout\n  cebox script FILE.lua [--rom ROM] [--artifacts DIR] [--timeout SECONDS]\n  cebox test [PATHS...] [--rom ROM] [--filter TEXT] [--jobs N] [--shard INDEX/COUNT] [--json FILE] [--junit FILE] [--artifacts DIR] [--timeout SECONDS]\n  cebox --version";
+const USAGE: &str = "usage:\n  cebox boot --rom ROM [--seconds N] [--keys a,b,c] [--screenshot FILE] [--arm-firmware FILE]\n  cebox serve    JSON lines on stdin and stdout\n  cebox mcp      MCP server on stdin and stdout\n  cebox script FILE.lua [--rom ROM] [--artifacts DIR] [--timeout SECONDS]\n  cebox test [PATHS...] [--rom ROM] [--filter TEXT] [--jobs N] [--shard INDEX/COUNT] [--json FILE] [--junit FILE] [--artifacts DIR] [--timeout SECONDS]\n  cebox --version";
 const KEY_HOLD_FRAMES: u64 = 6;
 
 struct BootOptions {
@@ -13,6 +13,7 @@ struct BootOptions {
     seconds: u64,
     screenshot: Option<String>,
     keys: Vec<String>,
+    arm_firmware: Option<String>,
 }
 
 fn parse_boot(arguments: &[String]) -> Result<BootOptions, String> {
@@ -20,6 +21,7 @@ fn parse_boot(arguments: &[String]) -> Result<BootOptions, String> {
     let mut seconds = DEFAULT_SECONDS;
     let mut screenshot = None;
     let mut keys = Vec::new();
+    let mut arm_firmware = None;
     let mut iterator = arguments.iter();
     while let Some(argument) = iterator.next() {
         let (name, inline) = match argument.split_once('=') {
@@ -41,6 +43,7 @@ fn parse_boot(arguments: &[String]) -> Result<BootOptions, String> {
                     .map_err(|_| format!("{text} is not a number of seconds"))?;
             }
             "--screenshot" => screenshot = Some(value()?),
+            "--arm-firmware" => arm_firmware = Some(value()?),
             "--keys" => keys = value()?.split(',').map(str::to_string).collect(),
             _ => return Err(format!("unknown option {argument}")),
         }
@@ -51,6 +54,7 @@ fn parse_boot(arguments: &[String]) -> Result<BootOptions, String> {
         seconds,
         screenshot,
         keys,
+        arm_firmware,
     })
 }
 
@@ -59,6 +63,11 @@ fn boot(options: &BootOptions) -> Result<(), String> {
         .map_err(|error| format!("failed to read {}: {error}", options.rom))?;
     let mut calc =
         Calc::new(&image).map_err(|error| format!("failed to load {}: {error}", options.rom))?;
+    if let Some(path) = &options.arm_firmware {
+        let firmware = fs::read(path).map_err(|error| format!("failed to read {path}: {error}"))?;
+        calc.load_arm_firmware(&firmware)
+            .map_err(|error| format!("failed to load {path}: {error}"))?;
+    }
     let started = Instant::now();
     for _ in 0..options.seconds * FRAMES_PER_SECOND {
         calc.run_frame();
@@ -88,6 +97,15 @@ fn boot(options: &BootOptions) -> Result<(), String> {
         calc.cpu.halted,
         calc.schedule.ief1
     );
+    if let Some(chip) = &calc.coprocessor {
+        println!(
+            "coprocessor is {}, pc={:08X}, instructions={}, firmware={}",
+            chip.mode().name(),
+            chip.cpu.pc,
+            chip.instructions,
+            chip.has_firmware()
+        );
+    }
     for entry in calc.vat() {
         println!(
             "vat| type {:02X} {:?} at {:06X}{} {}",

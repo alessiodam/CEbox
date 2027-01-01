@@ -1,4 +1,5 @@
 mod compare;
+pub mod coprocessor;
 mod debugging;
 mod expressions;
 mod machine;
@@ -269,6 +270,7 @@ pub fn specs() -> Vec<&'static Spec> {
         .chain(system::SPECS.iter())
         .chain(sandbox::SPECS.iter())
         .chain(usb::SPECS.iter())
+        .chain(coprocessor::SPECS.iter())
         .collect()
 }
 

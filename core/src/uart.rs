@@ -1,4 +1,5 @@
 use crate::{
+    coprocessor::Coprocessor,
     interrupt::INTERRUPT_UART,
     schedule::{Event, Schedule},
     state::{Persist, Reader, StateError, Writer},
@@ -30,6 +31,8 @@ const FIFO_ENABLE: u8 = 1 << 0;
 const FIFO_CLEAR_RX: u8 = 1 << 1;
 const FIFO_CLEAR_TX: u8 = 1 << 2;
 const TRIGGER_LEVELS: u32 = 0x0D08_0401;
+const COPROCESSOR_LINE_CONTROL: u8 = 3;
+const COPROCESSOR_DIVISOR: u16 = 13;
 const REVISION_REGISTERS: [(u16, u8); 3] = [(0x68, 0x01), (0x6C, 0x01), (0x70, 0x10)];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,13 +66,16 @@ pub struct Uart {
     rx_fifo: [u8; FIFO_DEPTH as usize],
     rx_status: [u8; FIFO_DEPTH as usize],
     loopback: Option<Transfer>,
+    linked: bool,
 }
 
 impl Uart {
     pub fn reset(&mut self, schedule: &mut Schedule) {
         let loopback = self.loopback;
+        let linked = self.linked;
         *self = Uart {
             loopback,
+            linked,
             line_status: LSR_TRANSMITTER_EMPTY | LSR_HOLDING_EMPTY,
             ..Uart::default()
         };
@@ -105,7 +111,7 @@ impl Uart {
     }
 
     fn timer_should_run(&self) -> bool {
-        self.transmitting || self.rx_timeout_characters != 0
+        self.linked || self.transmitting || self.rx_timeout_characters != 0
     }
 
     fn update_interrupt(&self, schedule: &mut Schedule) {
@@ -159,11 +165,25 @@ impl Uart {
         }
     }
 
-    fn receive_character(&mut self) -> bool {
-        if !self.loopback_mode() {
-            return false;
+    pub fn set_linked(&mut self, linked: bool, schedule: &mut Schedule) {
+        if linked != self.linked {
+            self.linked = linked;
+            self.set_timer(false, schedule);
         }
-        let Some(transfer) = self.loopback.take() else {
+    }
+
+    fn receive_character(&mut self, chip: Option<&mut Coprocessor>) -> bool {
+        let received = if self.loopback_mode() {
+            self.loopback.take()
+        } else {
+            chip.and_then(Coprocessor::serial_take)
+                .map(|character| Transfer {
+                    character,
+                    line_control: COPROCESSOR_LINE_CONTROL,
+                    divisor: COPROCESSOR_DIVISOR,
+                })
+        };
+        let Some(transfer) = received else {
             return false;
         };
         let mut character = transfer.character;
@@ -230,7 +250,7 @@ impl Uart {
         true
     }
 
-    pub fn fired(&mut self, schedule: &mut Schedule) {
+    pub fn fired(&mut self, mut chip: Option<&mut Coprocessor>, schedule: &mut Schedule) {
         if self.transmitting {
             if self.loopback_mode() {
                 self.loopback = Some(Transfer {
@@ -238,6 +258,8 @@ impl Uart {
                     line_control: self.line_control,
                     divisor: self.divisor,
                 });
+            } else if let Some(chip) = &mut chip {
+                chip.serial_receive(self.shift);
             }
             if self.tx_count != 0 {
                 self.next_transmit();
@@ -246,7 +268,7 @@ impl Uart {
                 self.line_status |= LSR_TRANSMITTER_EMPTY;
             }
         }
-        if !self.receive_character() && self.rx_timeout_characters != 0 {
+        if !self.receive_character(chip) && self.rx_timeout_characters != 0 {
             self.rx_timeout_characters -= 1;
             self.rx_timeout = self.rx_timeout_characters == 0;
         }
@@ -495,8 +517,8 @@ mod tests {
         uart.write(0x0C, 3, &mut schedule);
         uart.write(0x10, MCR_LOOPBACK, &mut schedule);
         uart.write(0x00, 0x5A, &mut schedule);
-        uart.fired(&mut schedule);
-        uart.fired(&mut schedule);
+        uart.fired(None, &mut schedule);
+        uart.fired(None, &mut schedule);
         assert_eq!(
             uart.read(0x14, &mut schedule) & LSR_DATA_READY,
             LSR_DATA_READY

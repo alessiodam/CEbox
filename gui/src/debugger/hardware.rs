@@ -64,12 +64,14 @@ pub fn write_lcd(calc: &mut Calc, index: usize, value: u32) {
         LCD_CONTROL => {
             let cycles = calc.schedule.cycles;
             let speed = calc.control.cpu_speed;
+            let serial = calc.serial_flash.is_some();
             for byte in 0..REGISTER_BYTES {
                 let port = LCD_CONTROL_PORT + byte as u16;
                 calc.lcd.write(
                     port,
                     (value >> (8 * byte)) as u8,
                     speed,
+                    serial,
                     &mut calc.schedule,
                     &calc.ram,
                 );

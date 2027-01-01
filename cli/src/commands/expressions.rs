@@ -16,6 +16,7 @@ const FRAMES_PER_SECOND: u64 = 60;
 const DEFAULT_UNTIL_FRAMES: u64 = 60 * FRAMES_PER_SECOND;
 const MAX_UNTIL_FRAMES: u64 = 60 * 60 * FRAMES_PER_SECOND;
 const ADDRESS_MASK: i64 = 0xFF_FFFF;
+const VALUE_MASK: i64 = 0xFFFF_FFFF;
 const DEFAULT_TRACE: u64 = 32;
 const MAX_TRACE: u64 = 2000;
 const DEFAULT_SHOWN: [&str; 4] = ["af", "bc", "de", "hl"];
@@ -38,7 +39,7 @@ fn evaluate(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
                 json!({
                     "expression": text,
                     "value": value,
-                    "hex": format!("{:X}", value & ADDRESS_MASK),
+                    "hex": format!("{:X}", if (0..=VALUE_MASK).contains(&value) { value } else { value & ADDRESS_MASK }),
                     "symbol": session.symbols.name((value & ADDRESS_MASK) as u32),
                 })
             }
@@ -142,6 +143,7 @@ fn log(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
 fn entry_json(entry: &cebox_core::debug::LogEntry) -> Value {
     json!({
         "breakpoint": entry.breakpoint,
+        "arm": entry.arm,
         "pc": format!("{:06X}", entry.pc),
         "cycles": entry.cycles,
         "text": entry.text,
@@ -163,7 +165,7 @@ fn load_symbols(workspace: &mut Workspace, arguments: &Arguments) -> CommandResu
 pub static SPECS: [Spec; 5] = [
     Spec {
         name: "evaluate",
-        description: "Evaluate expressions against the machine: registers (a, hl, ix, sp, pc, af', ...), flags (f.z, f.c, f.s, f.h, f.pv, f.n), memory ([addr] byte, w[addr] 16 bit, l[addr] 24 bit), cycles, instructions, frames, loaded symbols and C operators.",
+        description: "Evaluate expressions against the machine: registers (a, hl, ix, sp, pc, af', ...), flags (f.z, f.c, f.s, f.h, f.pv, f.n), memory ([addr] byte, w[addr] 16 bit, l[addr] 24 bit), cycles, instructions, frames, the ARM coprocessor (arm_r0 to arm_r12, arm_sp, arm_lr, arm_pc, arm_psr, arm_cycles, arm[addr] byte, armw[addr] 16 bit, arml[addr] 32 bit), loaded symbols and C operators.",
         parameters: &[
             parameter(
                 "expressions",

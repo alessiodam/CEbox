@@ -9,11 +9,11 @@ CEbox emulates the hardware. The operating system and boot code come from a ROM 
 
 | Calculator | Supported |
 | --- | --- |
-| TI-84 Plus CE, hardware revisions before M (parallel flash, boot code 5.0.0 to 5.3.5) | Yes |
-| TI-84 Plus CE, revision M and later (serial flash) | Not yet. CEbox refuses these ROMs at load |
-| TI-84 Plus CE Python Edition, TI-83 Premium CE, TI-82 Advanced Edition Python | Not yet |
+| TI-84 Plus CE, any hardware revision | Yes |
+| TI-84 Plus CE Python | Yes, including its [ARM coprocessor](../reference/coprocessor.md) |
+| TI-83 Premium CE, TI-82 Advanced Edition Python | Not tested |
 
-The hardware revision letter is printed on the back of the calculator, at the end of the code next to the serial number.
+The dump of a Python edition does not hold the flash of its coprocessor. See [Firmware](../reference/coprocessor.md#firmware) for how it gets there.
 
 ## Dump your own ROM
 

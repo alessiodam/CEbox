@@ -8,11 +8,11 @@ CEbox is written from scratch in Rust. [CEmu](https://github.com/CE-Programming/
 
 | Item | Support |
 | --- | --- |
-| Model | TI-84 Plus CE |
-| Hardware revisions | Pre-A and I, with parallel flash |
-| Boot code | 5.0.0 to 5.3.5 |
-| Revision M (boot code 5.3.6 and newer, serial flash) | Not yet. Such ROMs are refused when loaded |
-| TI-84 Plus CE Python Edition, TI-83 Premium CE, TI-82 Advanced Edition Python | Not yet |
+| Model | TI-84 Plus CE, TI-84 Plus CE Python |
+| Hardware revisions | Pre-A and I with parallel flash, M with serial flash |
+| Boot code | 5.0.0 and newer |
+| TI-84 Plus CE Python | Yes, with its [ARM coprocessor](coprocessor.md) |
+| TI-83 Premium CE, TI-82 Advanced Edition Python | Not tested |
 
 The revision is detected from the boot code. You can override it in the desktop app's settings or with the `revision` argument of `open`.
 
@@ -22,7 +22,8 @@ The revision is detected from the boot code. You can override it in the desktop 
 | --- | --- |
 | eZ80 CPU | Every opcode in ADL and Z80 modes, MBASE, the `.SIS`, `.LIS`, `.SIL` and `.LIL` suffixes, mixed-mode CALL, RST and RET, LEA, PEA, MLT, TST, every block and I/O instruction, opcode traps, interrupt modes, NMI, HALT and SLP, the R register |
 | Bus | Flash, RAM and VRAM, memory-mapped ports, unmapped reads, privileged and protected ranges, the stack limit |
-| Flash | The parallel flash chip: program, erase, CFI, sector protection, the unlock sequence, wait states and mapping |
+| Flash | The parallel flash chip: program, erase, CFI, sector protection, the unlock sequence, wait states and mapping. The serial flash of revision M with its cache and command interface |
+| Coprocessor | The ATSAMD21 of the Python editions, see [ARM coprocessor](coprocessor.md) |
 | Scheduler | CPU, 48 MHz, 24 MHz, 12 MHz, 6 MHz, 3 MHz and 32 kHz clocks, the panel clock and the 60 Hz frame |
 | Peripherals | Control ports, interrupt controller, three general purpose timers, OS timer, RTC, keypad with ghosting, LCD controller, SHA-256, watchdog, backlight with dimming, battery levels, protected ports, SPI, UART |
 | LCD and panel | LCD DMA with bus contention and exact tearing, the panel's frame memory with SPI pixel writes, orientation (MADCTL), colour order, inversion, sleep and display off, vertical scrolling, partial, idle and digital gamma modes, 12 bit pixels |
@@ -46,6 +47,8 @@ LCD DMA timing is on by default. In the desktop app you can turn it off in the s
 The [lockstep tool](../development/lockstep.md) runs CEmu's core and CEbox side by side and compares them after every instruction: the program counter, every register, I, R and MBASE, the mode and interrupt flags, the total cycle count, the cycles to the next scheduled event and the pending interrupts. The first difference stops the run.
 
 With OS 5.4.0.0034, the two emulators match for 20 million instructions: the boot and about three minutes of idle on the home screen, until TI-OS powers off. This holds both with and without LCD DMA bus contention.
+
+With OS 5.8.3.0048 of the Python edition they also match for 20 million instructions, with the coprocessor switched off on both sides. CEmu runs the ARM on its own thread, so the two cannot be compared there. Instead, the ARM core matches QEMU on random Thumb programs, and the ARMAccel app installs its firmware through the emulated bootloader and passes its self test.
 
 The parsers of untrusted input (ROMs, states, variable files and more) are [fuzzed](../development/fuzzing.md).
 
@@ -87,14 +90,14 @@ These are the places where CEbox knowingly differs from real hardware. Each one 
 | SPI panel | The panel takes commands and pixels but answers no read commands (RDDID, RDDST, RAMRD), like CEmu | The panel's read-back over the CE's SPI wiring is documented |
 | USB device mode | Variables, group files, flash apps and OS images transfer as with a computer, and TI-OS refuses unsigned apps as on hardware. Two calculators linked to each other are not emulated (CEmu does not either) | Two sessions should link to each other |
 | Screen text | Text is read by matching glyphs of the OS fonts. MathPrint layouts and custom fonts are not read | A test or agent needs them |
-| UART | Registers, FIFOs, interrupts and loopback work, but nothing is attached to the serial lines | A host serial bridge is wanted |
+| UART | Registers, FIFOs, interrupts and loopback work, but only the coprocessor of a Python edition is attached to the serial lines | A host serial bridge is wanted |
 | Keymap | The Wabbitemu keymap preset maps clear to Backspace, because the GUI toolkit does not tell left and right Shift apart | The toolkit reports the modifier side |
 | USB host | Up to 64 transactions per async queue head and one per periodic queue head in each 1 ms frame. No split transactions, isochronous transfers or FSTN, which usbdrvce never uses | A program needs them |
 | Shared folders | A folder plugged in as a USB stick is a snapshot taken when it is plugged in. Changes on the host after that are not seen, and reading a file changed on the host fails. The calculator's writes stay in memory (up to 512 MiB) until saved back. Attributes and timestamps are not copied back | Someone needs live sharing |
 | Wi-Fi bridge | About 64 KB/s (one packet per endpoint per 1 ms frame). Scans see only the network called CEbox. Service mode reports a network name, password and address, but there is no access point, web page, log or capture behind them | Throughput matters or someone needs the service page |
 | USB passthrough | No hubs or isochronous endpoints. High speed devices appear at full speed. The device answers in real time, so above 100% speed it looks slower to the calculator than it is | A device needs them |
 | Network | Pings reach only the gateway and the DNS address. There is no inbound port forwarding, so servers on the calculator cannot be reached from the host. The NAT runs on host time while the calculator runs on emulated time, so slow on-calculator crypto can outlast a server's handshake timeout, as on hardware | Ping and forwarding are asked for |
-| Flash | Only parallel flash. Revision M serial flash ROMs are refused | After parity with CEmu |
+| Coprocessor | Some peripherals only store what is written to them, see [the list](coprocessor.md#differences-from-hardware) | Firmware needs them |
 | CPU | A chain of more than 65536 suffix opcodes returns to the caller in the middle of an instruction instead of looping forever like hardware | Never. It only stops a hostile program from freezing the host |
 
 See [Networking](networking.md) for the NAT in detail.

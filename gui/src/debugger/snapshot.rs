@@ -7,6 +7,7 @@ use cebox_core::{
 
 use crate::{
     debugger::{
+        arm_state::{ArmSnapshot, ArmView},
         dock_data::dock_data,
         hardware::{LCD_REGISTERS, TIMER_REGISTERS},
         system::StackEntry,
@@ -58,6 +59,7 @@ pub struct DockData {
     pub basic: Option<BasicSnapshot>,
     pub history: Vec<(Line, u64)>,
     pub profile: Vec<(u32, u64, Option<String>)>,
+    pub arm: Option<ArmSnapshot>,
 }
 
 pub struct Snapshot {
@@ -91,6 +93,7 @@ pub struct Request<'a> {
     pub panels: &'a [Panel],
     pub symbols: &'a Symbols,
     pub watches: &'a [String],
+    pub arm: &'a ArmView,
 }
 
 pub fn register_list(calc: &Calc) -> Vec<Register> {

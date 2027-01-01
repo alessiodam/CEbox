@@ -5,6 +5,7 @@ use std::{
 
 use cebox_core::{
     Calc, LCD_HEIGHT, LCD_WIDTH,
+    coprocessor::ArmMonitor,
     debug::{Monitor, RunLimit, StopReason},
     png,
     tifile::{self, Variable, display_name},
@@ -92,6 +93,21 @@ fn monitor_json(before: Monitor, after: Monitor) -> Value {
     })
 }
 
+fn arm_json(before: Option<ArmMonitor>, calc: &Calc) -> Value {
+    let (Some(before), Some(chip)) = (before, &calc.coprocessor) else {
+        return Value::Null;
+    };
+    let after = chip.monitor;
+    json!({
+        "mode": chip.mode().name(),
+        "spi_frames": after.spi_frames - before.spi_frames,
+        "resets": after.resets - before.resets,
+        "watchdog_resets": after.watchdog_resets - before.watchdog_resets,
+        "faults": after.faults - before.faults,
+        "flash_writes": after.flash_writes - before.flash_writes,
+    })
+}
+
 fn sandbox(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
     let paths = arguments.strings("files")?;
     let seconds = arguments
@@ -125,6 +141,7 @@ fn sandbox(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
     let started = Instant::now();
     let flash_before = calc.flash.data.clone();
     let monitor_before = calc.debug.monitor;
+    let arm_before = calc.coprocessor.as_ref().map(|chip| chip.monitor);
     let variables_before = variables_of(calc);
     let mut errors = Vec::new();
     if !sent.is_empty()
@@ -201,6 +218,7 @@ fn sandbox(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
         "stop": describe_stop(stop),
         "errors": errors,
         "monitor": monitor_json(monitor_before, calc.debug.monitor),
+        "coprocessor": arm_json(arm_before, calc),
         "flash_changes": flash_changes(&flash_before, &calc.flash.data),
         "variables": {
             "created": created,
@@ -218,7 +236,7 @@ fn sandbox(workspace: &mut Workspace, arguments: &Arguments) -> CommandResult {
 
 pub static SPECS: [Spec; 1] = [Spec {
     name: "sandbox",
-    description: "Send files, run a program and report what it did: resets, NMIs, traps, flash unlocks and writes by region, protected ports, boot calls, created, modified and deleted variables, whether it returned, plus a final screenshot.",
+    description: "Send files, run a program and report what it did: resets, NMIs, traps, flash unlocks and writes by region, protected ports, boot calls, use of the ARM coprocessor, created, modified and deleted variables, whether it returned, plus a final screenshot.",
     parameters: &[
         parameter("files", Kind::Strings, false, ".8x* files to send first"),
         parameter(

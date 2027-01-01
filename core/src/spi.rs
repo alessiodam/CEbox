@@ -1,4 +1,5 @@
 use crate::{
+    coprocessor::Coprocessor,
     interrupt::INTERRUPT_SPI,
     panel::Panel,
     schedule::{Event, Schedule},
@@ -25,6 +26,34 @@ const STATUS_TX_UNDERFLOW: u8 = 1 << 1;
 const STATUS_THRESHOLDS: u8 = 1 << 3 | 1 << 2;
 const REVISION: u32 = 0x01 << 16 | 0x21 << 8;
 
+pub enum SpiDevice<'a> {
+    Panel(&'a mut Panel),
+    Coprocessor(&'a mut Coprocessor),
+}
+
+impl SpiDevice<'_> {
+    fn next_frame(&mut self) -> (u8, u32) {
+        match self {
+            SpiDevice::Panel(_) => (PANEL_FRAME_BITS, 0),
+            SpiDevice::Coprocessor(chip) => {
+                let (bits, frame) = chip.next_frame();
+                (bits, frame << (WIDTH - u32::from(bits)))
+            }
+        }
+    }
+
+    fn transfer(&mut self, frame: u32, schedule: &mut Schedule) {
+        match self {
+            SpiDevice::Panel(panel) => panel.transfer(frame, schedule),
+            SpiDevice::Coprocessor(chip) => chip.transfer(frame),
+        }
+    }
+
+    fn answers(&self) -> bool {
+        matches!(self, SpiDevice::Coprocessor(_))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Spi {
     pub cr0: u32,
@@ -43,6 +72,7 @@ pub struct Spi {
     tx_count: u8,
     rx_fifo: [u32; FIFO_DEPTH as usize],
     tx_fifo: [u32; FIFO_DEPTH as usize],
+    pub selected: bool,
 }
 
 impl Spi {
@@ -78,7 +108,7 @@ impl Spi {
         u64::from(self.cr1 & 0xFFFF) + 1
     }
 
-    fn next_transfer(&mut self, schedule: &mut Schedule) -> u64 {
+    fn next_transfer(&mut self, device: Option<&mut SpiDevice>, schedule: &mut Schedule) -> u64 {
         if self.transfer_bits == 0 {
             let transmit = self.cr2 & CR2_TRANSMIT != 0;
             let available = transmit && self.tx_count != 0;
@@ -104,29 +134,31 @@ impl Spi {
                 self.update_interrupt(schedule);
             }
         }
-        if self.device_bits == 0 {
-            self.device_bits = PANEL_FRAME_BITS;
-            self.device_frame = 0;
+        if self.device_bits == 0
+            && let Some(device) = device
+        {
+            (self.device_bits, self.device_frame) = device.next_frame();
         }
         u64::from(self.transfer_bits.min(self.device_bits)) * self.bit_time()
     }
 
-    pub fn fired(&mut self, panel: &mut Panel, schedule: &mut Schedule) {
+    pub fn fired(&mut self, device: &mut SpiDevice, schedule: &mut Schedule) {
         if self.transfer_bits != 0 {
             let bits = self.transfer_bits.min(self.device_bits);
             let shift = u32::from(bits);
             self.rx_frame = self.rx_frame.checked_shl(shift).unwrap_or(0);
             if self.cr0 & CR0_LOOPBACK != 0 {
                 self.rx_frame |= self.tx_frame >> (WIDTH - shift);
+            } else if device.answers() {
+                self.rx_frame |= self.device_frame >> (WIDTH - shift);
             }
             self.device_frame = self.device_frame.checked_shl(shift).unwrap_or(0)
                 | self.tx_frame >> (WIDTH - shift);
             self.tx_frame = self.tx_frame.checked_shl(shift).unwrap_or(0);
             self.device_bits -= bits;
             if self.device_bits == 0 {
-                panel.transfer(self.device_frame, schedule);
-                self.device_bits = PANEL_FRAME_BITS;
-                self.device_frame = 0;
+                device.transfer(self.device_frame, schedule);
+                (self.device_bits, self.device_frame) = device.next_frame();
             }
             self.transfer_bits -= bits;
             if self.transfer_bits == 0 && self.cr2 & CR2_RECEIVE != 0 {
@@ -136,16 +168,17 @@ impl Spi {
                 self.update_thresholds(schedule);
             }
         }
-        let ticks = self.next_transfer(schedule);
+        let ticks = self.next_transfer(Some(device), schedule);
         if ticks != 0 {
             schedule.repeat(Event::Spi, ticks);
         }
     }
 
-    fn update(&mut self, schedule: &mut Schedule) {
+    pub fn update(&mut self, schedule: &mut Schedule) {
         self.update_thresholds(schedule);
         if self.cr2 & CR2_ENABLE == 0 {
             if self.device_bits != 0 || schedule.active(Event::Spi) {
+                self.selected = false;
                 self.device_frame = 0;
                 self.device_bits = 0;
                 self.tx_frame = 0;
@@ -154,9 +187,10 @@ impl Spi {
             }
         } else if !schedule.active(Event::Spi) {
             if self.device_bits == 0 {
+                self.selected = true;
                 schedule.set(Event::Spi, self.bit_time());
             } else {
-                let ticks = self.next_transfer(schedule);
+                let ticks = self.next_transfer(None, schedule);
                 if ticks != 0 {
                     schedule.set(Event::Spi, ticks);
                 }
@@ -320,7 +354,7 @@ mod tests {
         spi.write(0x08, 0x01, &mut schedule);
         spi.write(0x09, 0x01, &mut schedule);
         for _ in 0..4 {
-            spi.fired(&mut panel, &mut schedule);
+            spi.fired(&mut SpiDevice::Panel(&mut panel), &mut schedule);
         }
         assert_eq!(spi.read(0x0D, &mut schedule) >> 4, 0);
     }

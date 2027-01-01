@@ -46,6 +46,9 @@ flowchart LR
 | `flash` | The parallel flash chip (commands, program, erase, CFI, sector protection) and the flash controller (wait states, mapping) |
 | `schedule` | Clocks (CPU, 48, 24, 12, 6 and 3 MHz, 32 kHz, the panel clock and the frame) and the events peripherals schedule on them. Converts between clock domains so every device sees the same time |
 | `interrupt` | The interrupt controller |
+| `serial_flash` | The serial flash of revision M: its cache, command interface and mapping |
+| `coprocessor` | The SAMD21 of the Python editions: the Cortex-M0+ core (`cpu`, `execute`, `exceptions`, `systick`, `system`), its bus and peripherals, the built-in bootloader (`bootloader`, `disk`, `image`), and its own debugger and disassembler. It knows nothing about the eZ80 |
+| `arm_link` | Connects both processors: power and reset lines, SPI, UART, catching the ARM up to the eZ80, and stepping the ARM |
 | `control`, `timers`, `rtc`, `keypad`, `watchdog`, `backlight`, `sha256`, `spi`, `uart` | One peripheral each, with its registers and timing |
 | `lcd`, `lcd_dma` | The LCD controller and its DMA, which reads the frame from memory and takes bus cycles from the CPU |
 | `panel`, `panel_display`, `panel_memory` | The display panel behind SPI: commands, its own frame memory, orientation, gamma and power modes |

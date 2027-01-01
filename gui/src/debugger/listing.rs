@@ -26,7 +26,7 @@ const COLOR_PC_LINE: u32 = 0x1F3326;
 const LINE_HEIGHT: f32 = 18.0;
 const WHEEL_LINE: f32 = 20.0;
 
-fn mnemonic_color(kind: Kind) -> u32 {
+pub(super) fn mnemonic_color(kind: Kind) -> u32 {
     match kind {
         Kind::Jump(_) => COLOR_WARN,
         Kind::Call(_) | Kind::Restart(_) => COLOR_ACCENT,

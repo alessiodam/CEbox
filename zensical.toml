@@ -55,6 +55,7 @@ nav = [
     "reference/networking.md",
     "reference/file-formats.md",
     "reference/expressions.md",
+    "reference/coprocessor.md",
     "reference/accuracy.md",
   ] },
   { "Development" = [

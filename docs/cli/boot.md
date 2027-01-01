@@ -9,7 +9,7 @@ cebox boot --rom rom.rom --keys 2,add,2,enter --screenshot out.png
 ## Options
 
 ```text
-cebox boot --rom ROM [--seconds N] [--keys a,b,c] [--screenshot FILE]
+cebox boot --rom ROM [--seconds N] [--keys a,b,c] [--screenshot FILE] [--arm-firmware FILE]
 ```
 
 | Option | Default | Meaning |
@@ -18,6 +18,7 @@ cebox boot --rom ROM [--seconds N] [--keys a,b,c] [--screenshot FILE]
 | `--seconds N` | `10` | Emulated seconds to run before pressing keys. A whole number |
 | `--keys a,b,c` | none | [Key names](../reference/keys.md) separated by commas, pressed in order after the boot time |
 | `--screenshot FILE` | none | Save the final screen as a 320 by 240 PNG |
+| `--arm-firmware FILE` | none | [Firmware](../reference/coprocessor.md#firmware) for the coprocessor of a Python edition |
 
 Options also accept the `--name=value` form, for example `--seconds=4`. An unknown option or a key name that does not exist stops the command with an error and exit code 1.
 
@@ -54,6 +55,8 @@ The first line:
 | `instructions` | Instructions executed since power on |
 | `halted` | Whether the CPU is halted. On an idle home screen it is usually `true` |
 | `ief1` | Whether interrupts are enabled |
+
+For a Python edition, a second line shows the state of its [coprocessor](../reference/coprocessor.md): mode, `pc`, instructions and whether it has firmware.
 
 Then one `vat|` line per entry in the variable table:
 

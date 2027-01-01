@@ -1,7 +1,8 @@
 use std::fmt;
 
 const MAGIC: &[u8; 8] = b"CEBOXST\x01";
-const FORMAT_VERSION: u32 = 6;
+const FORMAT_VERSION: u32 = 7;
+const OLDEST_VERSION: u32 = 6;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StateError {
@@ -19,7 +20,7 @@ impl fmt::Display for StateError {
             StateError::UnsupportedVersion(version) => {
                 write!(
                     formatter,
-                    "the state uses format version {version}, but this CEbox reads version {FORMAT_VERSION}"
+                    "the state uses format version {version}, but this CEbox reads versions {OLDEST_VERSION} to {FORMAT_VERSION}"
                 )
             }
             StateError::Truncated => write!(formatter, "the state file ends too early"),
@@ -98,6 +99,7 @@ impl Default for Writer {
 pub struct Reader<'a> {
     bytes: &'a [u8],
     position: usize,
+    pub version: u32,
 }
 
 impl<'a> Reader<'a> {
@@ -108,10 +110,11 @@ impl<'a> Reader<'a> {
         let mut reader = Reader {
             bytes,
             position: MAGIC.len(),
+            version: 0,
         };
-        let version = reader.u32()?;
-        if version != FORMAT_VERSION {
-            return Err(StateError::UnsupportedVersion(version));
+        reader.version = reader.u32()?;
+        if !(OLDEST_VERSION..=FORMAT_VERSION).contains(&reader.version) {
+            return Err(StateError::UnsupportedVersion(reader.version));
         }
         Ok(reader)
     }

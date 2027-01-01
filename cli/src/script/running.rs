@@ -1,6 +1,7 @@
 use cebox_core::{
     Calc,
     automation::{DEFAULT_GAP_FRAMES, DEFAULT_HOLD_FRAMES},
+    coprocessor::ArmStop,
     debug::{RunLimit, StopReason},
     find_key,
 };
@@ -19,6 +20,34 @@ const FRAMES_PER_CHECK: u64 = 30;
 const CYCLES_PER_CHECK: u64 = 24_000_000;
 const STABLE_FRAMES: u64 = 12;
 const DEFAULT_STABLE_LIMIT: u64 = 60 * FRAMES_PER_SECOND;
+
+fn arm_stop(table: &Table, stop: ArmStop) -> mlua::Result<&'static str> {
+    Ok(match stop {
+        ArmStop::Breakpoint { id, address } => {
+            table.set("id", id)?;
+            table.set("address", address)?;
+            "arm_breakpoint"
+        }
+        ArmStop::Watchpoint {
+            id,
+            address,
+            access,
+            value,
+        } => {
+            table.set("id", id)?;
+            table.set("address", address)?;
+            table.set("access", format!("{access:?}").to_lowercase())?;
+            table.set("value", value)?;
+            "arm_watchpoint"
+        }
+        ArmStop::Step => "arm_step",
+        ArmStop::Fault => "arm_fault",
+        ArmStop::Reset(cause) => {
+            table.set("cause", cause.name())?;
+            "arm_reset"
+        }
+    })
+}
 
 pub fn stop_table(lua: &Lua, calc: &Calc, reason: StopReason) -> mlua::Result<Table> {
     let table = lua.create_table()?;
@@ -64,6 +93,7 @@ pub fn stop_table(lua: &Lua, calc: &Calc, reason: StopReason) -> mlua::Result<Ta
             "software"
         }
         StopReason::Interrupted => "interrupted",
+        StopReason::Arm(stop) => arm_stop(&table, stop)?,
     };
     table.set("reason", name)?;
     table.set("pc", calc.cpu.pc)?;

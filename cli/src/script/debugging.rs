@@ -39,6 +39,7 @@ fn log_table(lua: &Lua, entries: &[LogEntry]) -> mlua::Result<Table> {
     for entry in entries {
         let item = lua.create_table()?;
         item.set("breakpoint", entry.breakpoint)?;
+        item.set("arm", entry.arm)?;
         item.set("pc", entry.pc)?;
         item.set("cycles", entry.cycles)?;
         item.set("text", entry.text.as_str())?;

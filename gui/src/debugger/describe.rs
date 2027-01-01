@@ -1,4 +1,19 @@
-use cebox_core::debug::StopReason;
+use cebox_core::{coprocessor::ArmStop, debug::StopReason};
+
+fn describe_arm(stop: ArmStop) -> String {
+    match stop {
+        ArmStop::Breakpoint { id, address } => format!("ARM breakpoint {id} at {address:08X}"),
+        ArmStop::Watchpoint {
+            id,
+            address,
+            access,
+            value,
+        } => format!("ARM watchpoint {id}: {access:?} {value:X} at {address:08X}"),
+        ArmStop::Step => "Stepped the ARM".to_string(),
+        ArmStop::Fault => "The ARM took a fault".to_string(),
+        ArmStop::Reset(cause) => format!("The ARM reset: {}", cause.name()),
+    }
+}
 
 pub fn describe(stop: Option<StopReason>, running: bool) -> String {
     if running {
@@ -25,6 +40,7 @@ pub fn describe(stop: Option<StopReason>, running: bool) -> String {
             access,
             value,
         }) => format!("Port {access:?} ${value:02X} at ${port:04X}"),
+        Some(StopReason::Arm(stop)) => describe_arm(stop),
         Some(StopReason::Reset) => "Reset".to_string(),
         Some(StopReason::NonMaskableInterrupt) => "Non-maskable interrupt".to_string(),
         Some(StopReason::Software(command)) => {

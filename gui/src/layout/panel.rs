@@ -22,9 +22,10 @@ pub enum Panel {
     System,
     Basic,
     Visualizer,
+    Coprocessor,
 }
 
-pub const PANELS: [Panel; 22] = [
+pub const PANELS: [Panel; 23] = [
     Panel::Calculator,
     Panel::Files,
     Panel::Variables,
@@ -47,6 +48,7 @@ pub const PANELS: [Panel; 22] = [
     Panel::System,
     Panel::Basic,
     Panel::Visualizer,
+    Panel::Coprocessor,
 ];
 
 impl Panel {
@@ -74,6 +76,7 @@ impl Panel {
             Panel::System => "TI-OS",
             Panel::Basic => "TI-BASIC",
             Panel::Visualizer => "Visualizer",
+            Panel::Coprocessor => "Coprocessor",
         }
     }
 
@@ -89,9 +92,11 @@ impl Panel {
 
     pub fn home(self) -> Area {
         match self {
-            Panel::Calculator | Panel::Disassembly | Panel::Basic | Panel::Visualizer => {
-                Area::Center
-            }
+            Panel::Calculator
+            | Panel::Disassembly
+            | Panel::Basic
+            | Panel::Visualizer
+            | Panel::Coprocessor => Area::Center,
             Panel::Memory
             | Panel::Breakpoints
             | Panel::History

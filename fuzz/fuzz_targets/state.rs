@@ -5,7 +5,9 @@ use std::sync::OnceLock;
 use cebox_core::{Calc, RAM_SIZE};
 use libfuzzer_sys::fuzz_target;
 
-const BLANK_ROM_SIZE: usize = 16;
+const ROM_SIZE: usize = 0x40_0000;
+const PYTHON_CERTIFICATE: [u8; 8] = [0x03, 0x3D, 0x05, 0x04, 0x31, 0x50, 0x04, 0x10];
+const CERTIFICATE_START: usize = 0x3B_0001;
 const RUN_CYCLES: u64 = 20_000;
 const PATCH_SIZE: usize = 6;
 const FROM_START: u8 = 0;
@@ -17,7 +19,9 @@ const TRUNCATE_FLAG: u8 = 0x80;
 fn base_state() -> &'static [u8] {
     static STATE: OnceLock<Vec<u8>> = OnceLock::new();
     STATE.get_or_init(|| {
-        let mut calc = Calc::new(&[0; BLANK_ROM_SIZE]).expect("a blank rom loads");
+        let mut rom = vec![0; ROM_SIZE];
+        rom[CERTIFICATE_START..][..PYTHON_CERTIFICATE.len()].copy_from_slice(&PYTHON_CERTIFICATE);
+        let mut calc = Calc::new(&rom).expect("a Python ROM loads");
         calc.run_cycles(RUN_CYCLES);
         calc.save_state()
     })

@@ -264,6 +264,7 @@ impl SettingsView {
             (None, "From boot code"),
             (Some(Revision::PreA), "Pre-A"),
             (Some(Revision::I), "I"),
+            (Some(Revision::M), "M"),
         ] {
             choices = choices.child(
                 choice(

@@ -70,6 +70,7 @@ An example for a program that created one appvar and returned:
     "boot_calls_from_ram": 0,
     "privilege_violations": 0
   },
+  "coprocessor": null,
   "flash_changes": [],
   "variables": {
     "created": ["SAVE (appvar)"],
@@ -91,6 +92,7 @@ An example for a program that created one appvar and returned:
 | `stop` | object | Why the last step of emulation stopped, in the [stop](../protocol/tools.md#stop) format. `limit` is normal; `reset` or `nmi` mean the program crashed the calculator |
 | `errors` | list of strings | Failures while sending, launching or pressing keys |
 | `monitor` | object | Hardware events during the call, below |
+| `coprocessor` | object or null | What happened on the [ARM coprocessor](../reference/coprocessor.md) of a Python edition during the call: its `mode` at the end, `spi_frames` exchanged, `resets` and `watchdog_resets` it caused itself, `faults`, and `flash_writes`. A program that writes its flash replaces its firmware. `null` on other calculators |
 | `flash_changes` | list | Flash regions whose bytes changed, below |
 | `variables` | object | Variable changes, below |
 | `console` | string | Text the program printed with `dbg_printf` |

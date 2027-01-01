@@ -9,6 +9,7 @@
 The TI-84 Plus CE emulator focused on CI, debugging and AI (MCP).
 
 - **Desktop app** with a full debugger: breakpoints, logpoints, memory, TI-OS and TI-BASIC views
+- **Python edition** with its ARM coprocessor, including a debugger for it
 - **Lua tests** for calculator programs, with JUnit reports and failures you can replay
 - **GitHub Action**: [CEbox-action](https://github.com/alessiodam/CEbox-action)
 - **MCP server and JSON lines protocol** for AI agents

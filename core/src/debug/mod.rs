@@ -8,7 +8,10 @@ pub use run::RunLimit;
 
 use std::collections::VecDeque;
 
-use crate::basic_debug::{BASIC_CURRENT, BasicBreakpoint};
+use crate::{
+    basic_debug::{BASIC_CURRENT, BasicBreakpoint},
+    coprocessor::ArmStop,
+};
 
 const ADDRESS_MASK: u32 = 0xFF_FFFF;
 const PAGE_SHIFT: u32 = 12;
@@ -121,6 +124,7 @@ pub enum StopReason {
     NonMaskableInterrupt,
     Software(SoftwareCommand),
     Interrupted,
+    Arm(ArmStop),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

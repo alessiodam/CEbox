@@ -2,6 +2,7 @@ use crate::{
     backlight::Backlight,
     bus::{Noise, RAM_SIZE},
     control::Control,
+    coprocessor::Coprocessor,
     cpu::Cpu,
     debug::{Debugger, RunLimit, StopReason},
     flash::{FLASH_SIZE, FlashChip, FlashController},
@@ -11,6 +12,7 @@ use crate::{
     rom::{self, Revision, RomError},
     rtc::Rtc,
     schedule::{Event, SIGNAL_ANY_KEY, SIGNAL_ON_KEY, SIGNAL_RESET, Schedule},
+    serial_flash::SerialFlash,
     sha256::Sha256,
     spi::Spi,
     state::{Persist, Reader, StateError, Writer},
@@ -23,6 +25,7 @@ use crate::{
 const NOISE_SEED: [u8; 3] = [1, 2, 3];
 const PORT_PAGE: usize = 0x100;
 const FETCH_BUFFER_SIZE: usize = 16;
+const FIRST_VERSION_WITH_COPROCESSOR: u32 = 7;
 const BATTERY_STATUS_AFTER_WAKE: u8 = !1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,6 +42,8 @@ pub struct Calc {
     pub flash: FlashChip,
     pub ram: Vec<u8>,
     pub flash_controller: FlashController,
+    pub serial_flash: Option<Box<SerialFlash>>,
+    pub coprocessor: Option<Box<Coprocessor>>,
     pub control: Control,
     pub timers: Timers,
     pub rtc: Rtc,
@@ -59,6 +64,7 @@ pub struct Calc {
     pub frames: u64,
     pub instructions: u64,
     pub debug: Debugger,
+    pub(crate) spi_to_coprocessor: bool,
     pub(crate) cycles_before_resets: u64,
     pub(crate) noise: Noise,
     pub(crate) fetch_buffer: [u8; FETCH_BUFFER_SIZE],
@@ -74,8 +80,12 @@ impl Calc {
     pub fn with_revision(rom_image: &[u8], chosen: Option<Revision>) -> Result<Calc, RomError> {
         let (flash, detected) = rom::prepare(rom_image)?;
         let revision = chosen.unwrap_or(detected);
+        let python = rom::is_python_edition(&flash);
         let mut calc = Calc::with_flash(flash, revision);
         calc.schedule.reset();
+        if python {
+            calc.attach_coprocessor();
+        }
         calc.reset_devices();
         Ok(calc)
     }
@@ -87,6 +97,8 @@ impl Calc {
             flash: FlashChip::new(flash),
             ram: vec![0; RAM_SIZE],
             flash_controller: FlashController::default(),
+            coprocessor: None,
+            serial_flash: (revision == Revision::M).then(|| Box::new(SerialFlash::new())),
             control: Control::new(),
             timers: Timers::default(),
             rtc: Rtc::default(),
@@ -107,6 +119,7 @@ impl Calc {
             frames: 0,
             instructions: 0,
             debug: Debugger::new(),
+            spi_to_coprocessor: false,
             cycles_before_resets: 0,
             noise: Noise::new(NOISE_SEED),
             fetch_buffer: [0; FETCH_BUFFER_SIZE],
@@ -120,6 +133,7 @@ impl Calc {
         writer.u8(match self.revision {
             Revision::PreA => 0,
             Revision::I => 1,
+            Revision::M => 2,
         });
         writer.u8(match self.phase {
             Phase::Events => 0,
@@ -140,6 +154,9 @@ impl Calc {
         self.schedule.save(&mut writer);
         self.flash.save(&mut writer);
         self.flash_controller.save(&mut writer);
+        if let Some(serial) = &self.serial_flash {
+            serial.save(&mut writer);
+        }
         self.control.save(&mut writer);
         self.timers.save(&mut writer);
         self.rtc.save(&mut writer);
@@ -152,14 +169,20 @@ impl Calc {
         self.panel.save(&mut writer);
         self.uart.save(&mut writer);
         self.usb.save(&mut writer);
+        writer.bool(self.coprocessor.is_some());
+        if let Some(chip) = &self.coprocessor {
+            writer.bool(self.spi_to_coprocessor);
+            chip.save(&mut writer);
+        }
         writer.finish()
     }
 
     pub fn load_state(bytes: &[u8]) -> Result<Calc, StateError> {
         let mut reader = Reader::new(bytes)?;
-        let revision = match reader.choice(2, "revision")? {
+        let revision = match reader.choice(3, "revision")? {
             0 => Revision::PreA,
-            _ => Revision::I,
+            1 => Revision::I,
+            _ => Revision::M,
         };
         let mut calc = Calc::with_flash(vec![0xFF; FLASH_SIZE], revision);
         calc.phase = match reader.choice(3, "phase")? {
@@ -183,6 +206,10 @@ impl Calc {
         calc.schedule.load(&mut reader)?;
         calc.flash.load(&mut reader)?;
         calc.flash_controller.load(&mut reader)?;
+        if let Some(serial) = &mut calc.serial_flash {
+            serial.load(&mut reader)?;
+            calc.flash_controller.limit = 0;
+        }
         calc.control.load(&mut reader)?;
         calc.timers.load(&mut reader)?;
         calc.rtc.load(&mut reader)?;
@@ -195,6 +222,19 @@ impl Calc {
         calc.panel.load(&mut reader)?;
         calc.uart.load(&mut reader)?;
         calc.usb.load(&mut reader)?;
+        if reader.version >= FIRST_VERSION_WITH_COPROCESSOR {
+            if reader.bool()? {
+                calc.spi_to_coprocessor = reader.bool()?;
+                let mut chip = Box::new(Coprocessor::new());
+                chip.load(&mut reader)?;
+                calc.spi.selected = chip.selected();
+                calc.uart.set_linked(!chip.held(), &mut calc.schedule);
+                calc.coprocessor = Some(chip);
+            }
+        } else if rom::is_python_edition(&calc.flash.data) {
+            calc.attach_coprocessor();
+            calc.route_spi();
+        }
         reader.finish()?;
         Ok(calc)
     }
@@ -217,6 +257,10 @@ impl Calc {
 
     fn reset_devices(&mut self) {
         self.flash_controller.reset();
+        if let Some(serial) = &mut self.serial_flash {
+            serial.reset();
+            self.flash_controller.limit = 0;
+        }
         self.ram.fill(0);
         self.flash.reset();
         self.lcd.reset();
@@ -244,6 +288,7 @@ impl Calc {
         self.panel.hardware_reset(&mut self.schedule);
         self.spi.reset();
         self.uart.reset(&mut self.schedule);
+        self.reset_coprocessor_with_calculator();
         self.phase = Phase::Events;
     }
 
@@ -280,6 +325,7 @@ impl Calc {
             Event::Usb => self.usb.fired(&mut self.schedule, &mut self.ram),
             Event::Frame => {
                 self.frames += 1;
+                self.sync_coprocessor();
                 self.schedule.repeat(Event::Frame, 1);
             }
             Event::Watchdog => {
@@ -301,7 +347,7 @@ impl Calc {
             }
             Event::Rtc => self.rtc.fired(&mut self.schedule),
             Event::Spi => {
-                self.spi.fired(&mut self.panel, &mut self.schedule);
+                self.spi_fired();
                 if self.panel.capture_pending {
                     self.panel.capture_pending = false;
                     let mut frame = vec![0; LCD_PIXELS];
@@ -311,7 +357,7 @@ impl Calc {
                 }
             }
             Event::Panel => self.panel.fired(&mut self.schedule),
-            Event::Uart => self.uart.fired(&mut self.schedule),
+            Event::Uart => self.uart_fired(),
         }
     }
 

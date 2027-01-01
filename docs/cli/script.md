@@ -57,7 +57,7 @@ Create a calculator: from a state file, from a ROM, or from the ROM given with `
 | `rom` | string | `--rom`, `CEBOX_ROM` or `cebox.toml` | ROM path, relative to the script's folder, at most 4 MiB |
 | `state` | string | | CEbox state file, relative to the script's folder, at most 8 MiB. Wins over `rom` |
 | `boot` | boolean | `true` | Boot to the home screen: 4 emulated seconds, then wait for the OS to be idle. `false` returns the machine at power on |
-| `revision` | string | from the boot code | Hardware revision, `"pre-a"` or `"i"` |
+| `revision` | string | from the boot code | Hardware revision, `"pre-a"`, `"i"` or `"m"` |
 
 Returns a calculator. Booting the default ROM happens once per script; later `cebox.open{}` calls return a fresh copy of the booted machine. With no ROM anywhere it raises `no rom: pass rom= to cebox.open, use --rom, set CEBOX_ROM or add rom = "..." to cebox.toml`.
 

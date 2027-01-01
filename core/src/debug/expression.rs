@@ -6,6 +6,7 @@ const MAX_LENGTH: usize = 512;
 const MAX_NODES: usize = 256;
 const MAX_DEPTH: usize = 32;
 const ADDRESS_MASK: i64 = 0xFF_FFFF;
+const ARM_ADDRESS_MASK: i64 = 0xFFFF_FFFF;
 const BYTE_BITS: u32 = 8;
 const MAX_SHIFT: i64 = 63;
 
@@ -40,9 +41,11 @@ enum Register {
     AlternateBc,
     AlternateDe,
     AlternateHl,
+    Arm(u8),
+    ArmStatus,
 }
 
-const REGISTERS: [(&str, Register); 29] = [
+const REGISTERS: [(&str, Register); 46] = [
     ("a", Register::A),
     ("f", Register::F),
     ("b", Register::B),
@@ -72,6 +75,23 @@ const REGISTERS: [(&str, Register); 29] = [
     ("bc'", Register::AlternateBc),
     ("de'", Register::AlternateDe),
     ("hl'", Register::AlternateHl),
+    ("arm_r0", Register::Arm(0)),
+    ("arm_r1", Register::Arm(1)),
+    ("arm_r2", Register::Arm(2)),
+    ("arm_r3", Register::Arm(3)),
+    ("arm_r4", Register::Arm(4)),
+    ("arm_r5", Register::Arm(5)),
+    ("arm_r6", Register::Arm(6)),
+    ("arm_r7", Register::Arm(7)),
+    ("arm_r8", Register::Arm(8)),
+    ("arm_r9", Register::Arm(9)),
+    ("arm_r10", Register::Arm(10)),
+    ("arm_r11", Register::Arm(11)),
+    ("arm_r12", Register::Arm(12)),
+    ("arm_sp", Register::Arm(13)),
+    ("arm_lr", Register::Arm(14)),
+    ("arm_pc", Register::Arm(15)),
+    ("arm_psr", Register::ArmStatus),
 ];
 
 const FLAGS: [(&str, u8); 6] = [
@@ -93,9 +113,10 @@ enum Special {
     Halted,
     Value,
     Address,
+    ArmCycles,
 }
 
-const SPECIALS: [(&str, Special); 8] = [
+const SPECIALS: [(&str, Special); 9] = [
     ("hits", Special::Hits),
     ("cycles", Special::Cycles),
     ("instructions", Special::Instructions),
@@ -104,6 +125,7 @@ const SPECIALS: [(&str, Special); 8] = [
     ("halted", Special::Halted),
     ("value", Special::Value),
     ("address", Special::Address),
+    ("arm_cycles", Special::ArmCycles),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +185,7 @@ enum Node {
     Flag(u8),
     Special(Special),
     Memory(u8),
+    ArmMemory(u8),
     Unary(Unary),
     Binary(Binary),
 }
@@ -176,7 +199,7 @@ pub struct Expression {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Context {
     pub hits: u64,
-    pub value: u8,
+    pub value: u32,
     pub address: u32,
 }
 
@@ -266,11 +289,11 @@ impl Parser<'_> {
         }
     }
 
-    fn memory(&mut self, width: u8) -> Result<(), ExpressionError> {
+    fn memory(&mut self, node: Node) -> Result<(), ExpressionError> {
         self.expect(b'[')?;
         self.expression(0)?;
         self.expect(b']')?;
-        self.push(Node::Memory(width))
+        self.push(node)
     }
 
     fn name(&mut self) -> Result<(), ExpressionError> {
@@ -278,7 +301,18 @@ impl Parser<'_> {
         let word = self.word();
         let lower = word.to_ascii_lowercase();
         if (lower == "w" || lower == "l") && self.peek() == Some(b'[') {
-            return self.memory(if lower == "w" { 2 } else { 3 });
+            return self.memory(Node::Memory(if lower == "w" { 2 } else { 3 }));
+        }
+        let arm_width = match lower.as_str() {
+            "arm" => Some(1),
+            "armw" => Some(2),
+            "arml" => Some(4),
+            _ => None,
+        };
+        if let Some(width) = arm_width
+            && self.peek() == Some(b'[')
+        {
+            return self.memory(Node::ArmMemory(width));
         }
         if let Some((_, register)) = REGISTERS.iter().find(|(name, _)| *name == lower) {
             return self.push(Node::Register(*register));
@@ -310,7 +344,7 @@ impl Parser<'_> {
                 self.expression(0)?;
                 self.expect(b')')
             }
-            Some(b'[') => self.memory(1),
+            Some(b'[') => self.memory(Node::Memory(1)),
             Some(operator @ (b'-' | b'!' | b'~')) => {
                 self.position += 1;
                 self.primary()?;
@@ -430,6 +464,14 @@ fn register(calc: &Calc, register: Register) -> i64 {
         Register::AlternateBc => cpu.alternate_bc,
         Register::AlternateDe => cpu.alternate_de,
         Register::AlternateHl => cpu.alternate_hl(),
+        Register::Arm(index) => calc
+            .coprocessor
+            .as_ref()
+            .map_or(0, |chip| chip.cpu.register(usize::from(index))),
+        Register::ArmStatus => calc
+            .coprocessor
+            .as_ref()
+            .map_or(0, |chip| chip.cpu.status()),
     };
     i64::from(value)
 }
@@ -444,6 +486,10 @@ fn special(calc: &Calc, special: Special, context: Context) -> i64 {
         Special::Halted => truth(calc.cpu.halted),
         Special::Value => i64::from(context.value),
         Special::Address => i64::from(context.address),
+        Special::ArmCycles => calc
+            .coprocessor
+            .as_ref()
+            .map_or(0, |chip| chip.cycles as i64),
     }
 }
 
@@ -492,6 +538,18 @@ impl Expression {
                         value
                             | i64::from(calc.peek(address.wrapping_add(offset)))
                                 << (offset * BYTE_BITS)
+                    })
+                }
+                Node::ArmMemory(width) => {
+                    top -= 1;
+                    let address = (stack[top] & ARM_ADDRESS_MASK) as u32;
+                    (0..u32::from(width)).fold(0, |value, offset| {
+                        let byte = calc
+                            .coprocessor
+                            .as_ref()
+                            .and_then(|chip| chip.peek(address.wrapping_add(offset)))
+                            .unwrap_or(0);
+                        value | i64::from(byte) << (offset * BYTE_BITS)
                     })
                 }
                 Node::Unary(operator) => {

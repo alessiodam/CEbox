@@ -22,7 +22,7 @@ fuzz_target!(|data: &[u8]| {
     let symbols = parse_include(include);
     let context = Context {
         hits: data.len() as u64,
-        value: data.first().copied().unwrap_or(0),
+        value: data.first().copied().map_or(0, u32::from),
         address: data.len() as u32,
     };
     CALC.with(|calc| {

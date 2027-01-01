@@ -77,12 +77,23 @@ Reads do not disturb the machine: they do not count cycles or trigger watchpoint
 | `adl` | `1` in ADL mode, `0` in Z80 mode |
 | `halted` | `1` while the CPU is halted |
 
+## ARM coprocessor
+
+On the [Python editions](coprocessor.md), in any expression. On other calculators they are `0`.
+
+| Form | Value |
+| --- | --- |
+| `arm_r0` to `arm_r12`, `arm_sp`, `arm_lr`, `arm_pc` | 32 bit registers |
+| `arm_psr` | the program status register with the flags |
+| `arm_cycles` | cycles the ARM has run |
+| `arm[address]`, `armw[address]`, `arml[address]` | 1, 2 or 4 bytes of its memory, at a 32 bit address |
+
 ## Values that only mean something in a breakpoint
 
 | Name | Value |
 | --- | --- |
 | `hits` | this hit of the breakpoint, counting from 1 |
-| `value` | the byte read or written, for a watchpoint |
+| `value` | the byte read or written, for a watchpoint (up to 32 bits on the ARM) |
 | `address` | the address read or written, for a watchpoint |
 
 Outside a breakpoint (in `evaluate`, `run_until` or `stop_when`) they are `0`.

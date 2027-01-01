@@ -17,6 +17,12 @@ const FIRST_SERIAL_FLASH_BOOT: BootVersion = BootVersion {
     build: 0,
 };
 
+const CERTIFICATE_START: usize = 0x3B_0001;
+const CERTIFICATE_BYTES: usize = 0x1_0000;
+const FIELD_HARDWARE: u16 = 0x0330;
+const FIELD_PYTHON: u16 = 0x0430;
+const FIELD_END: u16 = 0xFFFF;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct BootVersion {
     pub major: u8,
@@ -39,6 +45,7 @@ impl fmt::Display for BootVersion {
 pub enum Revision {
     PreA,
     I,
+    M,
 }
 
 impl Revision {
@@ -46,6 +53,7 @@ impl Revision {
         match name.to_ascii_lowercase().as_str() {
             "pre-a" | "prea" => Some(Revision::PreA),
             "i" => Some(Revision::I),
+            "m" => Some(Revision::M),
             _ => None,
         }
     }
@@ -55,7 +63,6 @@ impl Revision {
 pub enum RomError {
     TooLarge(usize),
     Empty,
-    SerialFlash(BootVersion),
 }
 
 impl fmt::Display for RomError {
@@ -66,10 +73,6 @@ impl fmt::Display for RomError {
                 "the rom is {size} bytes, but a TI-84 Plus CE rom is at most {FLASH_SIZE} bytes"
             ),
             RomError::Empty => write!(formatter, "the rom file is empty"),
-            RomError::SerialFlash(version) => write!(
-                formatter,
-                "boot code {version} needs revision M serial flash, which CEbox does not emulate yet"
-            ),
         }
     }
 }
@@ -109,6 +112,42 @@ pub fn boot_version(rom: &[u8]) -> Option<BootVersion> {
     })
 }
 
+fn certificate_field(mut data: &[u8], wanted: u16) -> Option<&[u8]> {
+    loop {
+        let id = u16::from_be_bytes([*data.first()?, *data.get(1)?]);
+        if id == FIELD_END {
+            return None;
+        }
+        let size_bytes = match id & 0xF {
+            0xD => 1,
+            0xE => 2,
+            0xF => 4,
+            _ => 0,
+        };
+        let size = if size_bytes == 0 {
+            usize::from(id & 0xF)
+        } else {
+            data.get(2..2 + size_bytes)?
+                .iter()
+                .fold(0, |size, byte| size << 8 | usize::from(*byte))
+        };
+        let start = 2 + size_bytes;
+        let end = start.checked_add(size)?;
+        if id & 0xFFF0 == wanted {
+            return data.get(start..end);
+        }
+        data = data.get(end..)?;
+    }
+}
+
+pub fn is_python_edition(flash: &[u8]) -> bool {
+    flash
+        .get(CERTIFICATE_START..CERTIFICATE_START + CERTIFICATE_BYTES - 1)
+        .and_then(|certificate| certificate_field(certificate, FIELD_HARDWARE))
+        .and_then(|hardware| certificate_field(hardware, FIELD_PYTHON))
+        .is_some()
+}
+
 pub fn prepare(rom: &[u8]) -> Result<(Vec<u8>, Revision), RomError> {
     if rom.is_empty() {
         return Err(RomError::Empty);
@@ -117,9 +156,7 @@ pub fn prepare(rom: &[u8]) -> Result<(Vec<u8>, Revision), RomError> {
         return Err(RomError::TooLarge(rom.len()));
     }
     let revision = match boot_version(rom) {
-        Some(version) if version >= FIRST_SERIAL_FLASH_BOOT => {
-            return Err(RomError::SerialFlash(version));
-        }
+        Some(version) if version >= FIRST_SERIAL_FLASH_BOOT => Revision::M,
         Some(_) => Revision::I,
         None => Revision::PreA,
     };
@@ -172,16 +209,36 @@ mod tests {
     }
 
     #[test]
-    fn rejects_serial_flash_and_oversized_roms() {
+    fn newer_boot_code_selects_serial_flash_and_oversized_roms_are_rejected() {
         assert!(matches!(
             prepare(&rom_with_version(5, 3, 6, 0)),
-            Err(RomError::SerialFlash(_))
+            Ok((_, Revision::M))
         ));
         assert!(matches!(
             prepare(&vec![0; FLASH_SIZE + 1]),
             Err(RomError::TooLarge(_))
         ));
         assert!(matches!(prepare(&[]), Err(RomError::Empty)));
+    }
+
+    #[test]
+    fn the_certificate_tells_the_python_edition_apart() {
+        let with_certificate = |certificate: &[u8]| {
+            let mut flash = vec![0xFF; FLASH_SIZE];
+            flash[CERTIFICATE_START..][..certificate.len()].copy_from_slice(certificate);
+            is_python_edition(&flash)
+        };
+        assert!(with_certificate(&[
+            0x08, 0x02, 1, 2, 0x03, 0x3D, 5, 0x04, 0x10, 0x04, 0x31, 0x50
+        ]));
+        assert!(!with_certificate(&[
+            0x03, 0x3D, 2, 0x04, 0x10, 0x04, 0x31, 0x50
+        ]));
+        assert!(!with_certificate(&[
+            0x03, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF, 0x04, 0x31
+        ]));
+        assert!(!with_certificate(&[]));
+        assert!(!is_python_edition(&[0; 16]));
     }
 
     #[test]

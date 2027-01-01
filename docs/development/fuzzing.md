@@ -8,13 +8,14 @@ The targets live in `fuzz/fuzz_targets`. `fuzz` is its own Cargo workspace (`ceb
 
 | Target | What it feeds the input to |
 | --- | --- |
-| `state` | `Calc::load_state`, with the input applied as patches to a real saved state, so the fuzzer reaches deep fields instead of stopping at the header |
+| `state` | `Calc::load_state`, with the input applied as patches to a real saved state of a Python edition, so the fuzzer reaches deep fields instead of stopping at the header |
 | `rom` | `Calc::new` with the input as a ROM, then runs 200000 cycles, presses a key, reads the screen text and the VAT |
 | `tifile` | The TI variable file parser. Every file that parses is written again and must parse to the same variables |
 | `flashfile` | The flash app and OS parser. Every file that parses must survive a write and parse round trip |
 | `basic` | The TI-BASIC detokenizer and tokenizer, in both directions |
 | `expression` | The debugger's expression language and logpoint templates, with symbols from an include file in the input. A parsed expression's text must parse again |
 | `disassembler` | The eZ80 disassembler over the input as code, in Z80 and ADL modes |
+| `coprocessor` | The ARM coprocessor: its bootloader, Thumb disassembler, firmware files, and the input run as code. A saved state must continue exactly like the original |
 | `png` | The PNG reader used for reference images, and the screen comparison on what it decodes |
 | `network` | The NAT's Ethernet, ARP, IPv4, TCP and UDP parsers, checksums, DHCP and NTP replies, and the crypto offload |
 | `usb_peripheral` | USB mass storage and the CDC-ECM Ethernet adapter, driven by a sequence of setup, IN and OUT packets, resets, power changes and frames |

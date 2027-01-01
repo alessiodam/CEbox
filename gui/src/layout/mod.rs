@@ -99,7 +99,12 @@ impl Layout {
             ),
         ];
         layout.areas[Area::Center.index()] = vec![Pane::new(
-            vec![Panel::Disassembly, Panel::Basic, Panel::Visualizer],
+            vec![
+                Panel::Disassembly,
+                Panel::Basic,
+                Panel::Visualizer,
+                Panel::Coprocessor,
+            ],
             1.0,
         )];
         layout.areas[Area::Right.index()] = vec![
@@ -181,7 +186,12 @@ impl Layout {
     }
 
     pub fn adopt(&mut self, panel: Panel) {
-        let Some((area, pane, tab)) = self.locate(Panel::Variables) else {
+        let neighbour = if panel.is_debugger() {
+            Panel::Disassembly
+        } else {
+            Panel::Variables
+        };
+        let Some((area, pane, tab)) = self.locate(neighbour) else {
             return;
         };
         let contents = &mut self.areas[area.index()][pane];

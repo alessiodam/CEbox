@@ -169,6 +169,19 @@ Shows any part of memory as an image, the way the LCD controller would draw it. 
 | **Scale** | 1 to 4 |
 | **Use LCD** | Copies the LCD controller's current address and mode |
 
+### Coprocessor
+
+The [ARM coprocessor](../reference/coprocessor.md) of a Python edition. Its state is shown at the top left.
+
+| Control | What it does |
+| --- | --- |
+| **Step**, **Over**, **Out** | Step the ARM. The eZ80 keeps running beside it |
+| **Stop on fault**, **Stop on reset** | Pause when the ARM takes a HardFault or resets itself |
+| **Reset chip** | Pulses its reset line |
+| **Load firmware** | Puts a `.uf2` or `.bin` file on the chip. Dropping the file on the window does the same |
+
+Below are its disassembly, registers, counters, calls, breakpoints and memory. They work like the panels for the eZ80: click the gutter for a breakpoint, click a register or byte to change it, and scroll with the mouse wheel. Bytes without memory behind them show as `--`.
+
 ## The same features without the window
 
 Every debugger feature is also available headless: from Lua tests and scripts (`calc:breakpoint`, `calc:step`, `calc:evaluate`), and as tools over [JSON lines and MCP](../agents.md).
