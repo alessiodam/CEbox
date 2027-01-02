@@ -5,7 +5,7 @@ use crate::{
     },
     debug::{Context, LogEntry, RunLimit, StopReason},
     disassembler::Kind,
-    schedule::BASE_RATE,
+    schedule::{BASE_RATE, Event},
     spi::SpiDevice,
 };
 
@@ -32,7 +32,10 @@ impl Calc {
     }
 
     pub(crate) fn sync_coprocessor(&mut self) {
-        let now = self.schedule.now_timestamp();
+        self.sync_coprocessor_until(self.schedule.now_timestamp());
+    }
+
+    pub(crate) fn sync_coprocessor_until(&mut self, now: u64) {
         let Some(chip) = &mut self.coprocessor else {
             return;
         };
@@ -203,7 +206,7 @@ impl Calc {
 
     pub(crate) fn spi_fired(&mut self) {
         if self.spi_to_coprocessor {
-            self.sync_coprocessor();
+            self.sync_coprocessor_until(self.schedule.timestamp_of(Event::Spi));
             if let Some(chip) = &mut self.coprocessor {
                 self.spi
                     .fired(&mut SpiDevice::Coprocessor(chip), &mut self.schedule);
@@ -215,7 +218,7 @@ impl Calc {
     }
 
     pub(crate) fn uart_fired(&mut self) {
-        self.sync_coprocessor();
+        self.sync_coprocessor_until(self.schedule.timestamp_of(Event::Uart));
         let chip = self.coprocessor.as_deref_mut().filter(|chip| !chip.held());
         self.uart.fired(chip, &mut self.schedule);
     }

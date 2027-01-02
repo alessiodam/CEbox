@@ -8,6 +8,7 @@ mod cpu;
 mod debug;
 mod disassembler;
 mod disk;
+mod dma;
 mod exceptions;
 mod execute;
 mod image;
@@ -265,6 +266,7 @@ impl Coprocessor {
     }
 
     fn refresh(&mut self) {
+        self.peripherals.arrange_dma(self.cycles);
         self.next_event = self
             .peripherals
             .next_event()
@@ -287,6 +289,7 @@ impl Coprocessor {
         if self.peripherals.watchdog_bitten() {
             self.restart = Some(ResetCause::Watchdog);
         }
+        self.run_dma();
         self.refresh();
     }
 

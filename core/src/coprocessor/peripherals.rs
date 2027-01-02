@@ -8,6 +8,7 @@ use crate::{
         },
         clockwork::{ChipClock, ChipWatchdog},
         counters::Timer,
+        dma::DmaController,
         pins,
         sercom::Sercom,
     },
@@ -30,6 +31,7 @@ const SECOND_BRIDGE: usize = BLOCKS_PER_BRIDGE;
 const DEVICE_SERVICE: usize = SECOND_BRIDGE + 8;
 pub const FLASH_CONTROLLER: usize = SECOND_BRIDGE + 16;
 pub const PINS: usize = SECOND_BRIDGE + 17;
+const DMA: usize = SECOND_BRIDGE + 18;
 const THIRD_BRIDGE: usize = BLOCKS_PER_BRIDGE * 2;
 const FIRST_SERCOM: usize = THIRD_BRIDGE + 2;
 const LAST_SERCOM: usize = FIRST_SERCOM + SERCOMS - 1;
@@ -43,7 +45,7 @@ const PLAIN_BLOCKS: [usize; 18] = [
     PINS,
     6,
     DEVICE_SERVICE,
-    SECOND_BRIDGE + 18,
+    DMA,
     SECOND_BRIDGE + 20,
     THIRD_BRIDGE + 1,
     THIRD_BRIDGE + 8,
@@ -58,6 +60,8 @@ const PLAIN_BLOCKS: [usize; 18] = [
     THIRD_BRIDGE + 6,
 ];
 const PINS_SLOT: usize = 2;
+const FIRST_VERSION_WITH_DMA: u32 = 8;
+const FIRST_DMA_REQUEST: usize = 1;
 
 const DEVICE_ID: u32 = 0x1001_030A;
 const DEVICE_ID_OFFSET: u32 = 0x18;
@@ -97,6 +101,7 @@ pub struct Peripherals {
     pub sercoms: [Sercom; SERCOMS],
     timers: [Timer; TIMERS],
     adc: Adc,
+    pub dma: DmaController,
     protected: [u32; BRIDGES],
     plain: [[u32; PLAIN_WORDS]; PLAIN_BLOCKS.len()],
     pub unmodelled: bool,
@@ -128,6 +133,7 @@ impl Peripherals {
             sercoms: std::array::from_fn(|_| Sercom::new()),
             timers: std::array::from_fn(|_| Timer::new()),
             adc: Adc::new(),
+            dma: DmaController::new(),
             protected: PROTECTED_AT_RESET,
             plain: [[0; PLAIN_WORDS]; PLAIN_BLOCKS.len()],
             unmodelled: false,
@@ -172,7 +178,8 @@ impl Peripherals {
             .watchdog
             .next_event(self.clocks.rate(CLOCK_WATCHDOG))
             .min(self.clock.next_event(self.clocks.rate(CLOCK_RTC)))
-            .min(self.adc.next_event());
+            .min(self.adc.next_event())
+            .min(self.dma.next_event());
         for sercom in &self.sercoms {
             next = next.min(sercom.next_event());
         }
@@ -180,6 +187,23 @@ impl Peripherals {
             next = next.min(timer.next_event(self.timer_rate(index)));
         }
         next
+    }
+
+    pub fn dma_requests(&self) -> u64 {
+        self.sercoms
+            .iter()
+            .enumerate()
+            .fold(0, |requests, (index, sercom)| {
+                let first = FIRST_DMA_REQUEST + index * 2;
+                requests
+                    | u64::from(sercom.has_data()) << first
+                    | u64::from(sercom.wants_data()) << (first + 1)
+            })
+    }
+
+    pub fn arrange_dma(&mut self, now: u64) {
+        let requests = self.dma_requests();
+        self.dma.arrange(requests, now);
     }
 
     pub fn service(&mut self, now: u64) -> Option<u8> {
@@ -204,6 +228,7 @@ impl Peripherals {
     pub fn lines(&self) -> u32 {
         let mut lines = u32::from(self.watchdog.interrupt()) << 2
             | u32::from(self.clock.interrupt()) << 3
+            | u32::from(self.dma.interrupt()) << 6
             | u32::from(self.adc.interrupt()) << 23;
         for (index, sercom) in self.sercoms.iter().enumerate() {
             lines |= u32::from(sercom.interrupt()) << (9 + index);
@@ -298,6 +323,7 @@ impl Peripherals {
                 self.timers[index].read(offset)
             }
             ANALOG => self.adc.read(offset, lanes),
+            DMA => Some(self.dma.read(offset, self.dma_requests())),
             _ => {
                 let slot = PLAIN_BLOCKS.iter().position(|plain| *plain == block)?;
                 self.unmodelled = slot > PINS_SLOT && block != DEVICE_SERVICE;
@@ -341,6 +367,10 @@ impl Peripherals {
                 let rate = self.clocks.rate(CLOCK_ADC);
                 self.adc.write(offset, value, mask, now, rate)
             }
+            DMA => {
+                self.dma.write(offset, value, mask);
+                true
+            }
             _ => {
                 let Some(slot) = PLAIN_BLOCKS.iter().position(|plain| *plain == block) else {
                     return false;
@@ -377,6 +407,7 @@ impl Persist for Peripherals {
         for words in &self.plain {
             writer.u32s(words);
         }
+        self.dma.save(writer);
     }
 
     fn load(&mut self, reader: &mut Reader) -> Result<(), StateError> {
@@ -393,6 +424,9 @@ impl Persist for Peripherals {
         reader.u32s(&mut self.protected)?;
         for words in &mut self.plain {
             reader.u32s(words)?;
+        }
+        if reader.version >= FIRST_VERSION_WITH_DMA {
+            self.dma.load(reader)?;
         }
         Ok(())
     }

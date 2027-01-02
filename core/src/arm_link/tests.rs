@@ -1,8 +1,10 @@
 use crate::{
+    arm_link::UNITS_PER_CYCLE,
     calc::Calc,
     coprocessor::{ArmMode, ArmStop, CLOCK_RATE},
     debug::{AccessMask, Expression, RunLimit, StopReason},
     disassembler::Symbols,
+    schedule::Event,
 };
 
 const CERTIFICATE: [u8; 8] = [0x03, 0x3D, 0x05, 0x04, 0x31, 0x50, 0x04, 0x10];
@@ -151,4 +153,19 @@ fn every_hit_of_one_instruction_is_considered() {
             address: CODE + 8
         })
     );
+}
+
+#[test]
+fn late_spi_frames_each_give_the_coprocessor_its_time() {
+    let mut calc = running_calc();
+    calc.sync_coprocessor();
+    calc.spi_to_coprocessor = true;
+    let before = calc.coprocessor.as_ref().unwrap().cycles;
+    calc.schedule.set(Event::Spi, 8);
+    let first = calc.schedule.timestamp_of(Event::Spi);
+    let expected = (first - calc.coprocessor.as_ref().unwrap().synced) / UNITS_PER_CYCLE;
+    calc.schedule.cycles += 1_000;
+    calc.spi_fired();
+    let passed = calc.coprocessor.as_ref().unwrap().cycles - before;
+    assert!((expected..expected + 8).contains(&passed), "{passed}");
 }

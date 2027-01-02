@@ -35,6 +35,7 @@ State files hold the whole chip: flash, RAM, registers and peripherals.
 | CPU | Every ARMv6-M instruction with its cycle count, exceptions with priorities, tail chaining and late arrival, both stacks, sleep, SysTick, faults and lockup |
 | Memory | Flash with page buffer, row erase, region locks and wait states, RAM, and the single cycle I/O port |
 | Peripherals | Clock, power and system controllers, watchdog, RTC, external pins, timers TC3 to TC5, the ADC with its temperature and voltage inputs, and SERCOM in SPI and UART mode |
+| DMA | All 12 channels with linked descriptors, priorities, suspend and interrupts, started by software or by a SERCOM |
 | Link to the eZ80 | SPI with its select line, UART, the power and reset lines, and the pins that tell when the chip is ready |
 
 Both processors advance on the same clock, so a run repeats exactly and the time a job takes is the same on every computer.
@@ -65,7 +66,8 @@ For example, stop when a job has written a result of 0, and see what the eZ80 wa
 | --- | --- |
 | Clock | The CPU always runs at 48 MHz, whatever the firmware sets up |
 | Bootloader | The built-in one answers at once. Real flash writes take a few milliseconds per block |
-| Peripherals | DMA, TCC, USB, I2S, the event system, the analog comparator and the DAC only store what is written to them. `arm_status` counts accesses to them as `unmodelled_accesses` |
+| DMA | Every beat takes 10 cycles and never slows the CPU down. Triggers from timers, the ADC and the event system, and the CRC unit, do nothing |
+| Peripherals | TCC, USB, I2S, the event system, the analog comparator and the DAC only store what is written to them. `arm_status` counts accesses to them as `unmodelled_accesses` |
 | Peripheral bus | Accesses to peripherals have no extra wait states, so code that mostly reads registers runs slightly faster than on hardware |
 | Sleep | Timers keep running in the deepest sleep mode |
 | UART | Both sides always agree on the baud rate |

@@ -220,6 +220,10 @@ impl Schedule {
         self.now()
     }
 
+    pub fn timestamp_of(&self, event: Event) -> u64 {
+        self.items[event as usize].timestamp
+    }
+
     #[inline]
     pub fn memory_access_quiet(&self) -> bool {
         let now = self.now();

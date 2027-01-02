@@ -194,6 +194,14 @@ impl Sercom {
         value
     }
 
+    pub fn has_data(&self) -> bool {
+        self.flags & FLAG_RECEIVED != 0
+    }
+
+    pub fn wants_data(&self) -> bool {
+        self.enabled() && self.flags & FLAG_EMPTY != 0
+    }
+
     pub fn interrupt(&self) -> bool {
         self.flags & self.interrupts != 0
     }

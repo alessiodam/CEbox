@@ -325,7 +325,7 @@ impl Calc {
             Event::Usb => self.usb.fired(&mut self.schedule, &mut self.ram),
             Event::Frame => {
                 self.frames += 1;
-                self.sync_coprocessor();
+                self.sync_coprocessor_until(self.schedule.timestamp_of(Event::Frame));
                 self.schedule.repeat(Event::Frame, 1);
             }
             Event::Watchdog => {
